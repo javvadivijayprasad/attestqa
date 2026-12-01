@@ -78,6 +78,15 @@ the value). The full pass remains to be done.
 
 ## 2.5.0: tracker seam (15 Mar 2027)
 
+> **Correction, 23 Nov 2026.** The problem statement below was out of date when it was written.
+> An audit that gives every bug rule the same situation in both trackers
+> (`packages/core/test/tracker-parity.test.ts`) shows that a duplicate or unlinked bug is already
+> refused on Jira: a Jira bug is shown to the rules in the shape they check. What the audit did
+> find is smaller: two refusals worded for Azure DevOps (fixed), and a defect-profile skill that
+> reads Azure DevOps only. So 2.5.0 is those fixes, the neutral vocabulary with no change in
+> behaviour, and the defect profile for Jira if it is wanted. A Jira user will notice clearer
+> refusals, not new ones.
+
 **The problem today.** The rules that stop bad tracker writes were written for Azure DevOps.
 About 12 of the 13 name Azure DevOps tools directly. A duplicate or unlinked bug is refused on
 Azure DevOps and goes through on Jira.
@@ -91,6 +100,15 @@ refusals word for word; then switch the rules on for Jira.
 are refused, with the same messages Azure DevOps users see.
 
 **What is not in it.** No new tracker.
+
+**Shipped on 1 Dec 2026**, ahead of the date above, as corrected: the two refusals in Jira's
+words, the neutral description of a bug read by the six bug rules, the end-of-run settlement and
+the approval prompt, and the defect profile for Jira. Tag `v2.5.0`; npm, the Marketplace and the
+GitHub release carry 2.5.0. The neutral vocabulary was proven by replaying the recorded runs (913
+tracker calls and proposals, 89 bugs, 129 refusals; then 86 bugs through the settlement and the
+prompt) with identical output. The defect profile for Jira was run twice on the Toolshop sandbox;
+that project has no closed bugs, so the default query has only been seen returning none. The
+document-search evaluation was not run again for this release, which does not touch the search.
 
 **Why it stays here.** It closes a gap for people using the product today, so new features move
 it back by one month only.

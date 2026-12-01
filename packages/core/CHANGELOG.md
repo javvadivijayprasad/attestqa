@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.5.0
+
+### Minor Changes
+
+- 9fe33a9: The defect profile can be built from Jira. `aqa run "build the defect profile" --skill defect-profile --tracker jira --project SHOP` searches the project for bugs that are done, reads each one once, classifies it in the same vocabulary, and writes the same `.aqa-profile/defects.json` that story runs read, with the Jira key as each bug's id. `--project` can be left out when `agent.scope.work_items` allows exactly one Jira project. Every bug read is checked against the scope, as it is for Azure DevOps. A Jira profile covers at most 100 bugs and carries no closed date. Before this the command was refused for Jira. Nothing changes for Azure DevOps: its instructions are character for character what they were.
+
+### Patch Changes
+
+- beb419c: The citation file and `VERSIONS.md` carry the Zenodo DOI of version 2.4.0 (10.5281/zenodo.24406328). Docs only.
+- f6b3469: Record that 2.4.0 shipped. `VERSIONS.md` now shows 2.4.0 as current (npm and the Marketplace, 20 Nov 2026) and names `release/2.5.0` as the branch the next version is built on; `ROADMAP.md` moves 2.4.0 from planned to shipped. Docs only; no change to the package's behaviour.
+- a5e7180: The rules that judge a proposed bug no longer name Azure DevOps. Each of the six reads one tracker-neutral description of the bug (its title, its steps, its story link and its tags) instead of an Azure DevOps call that a Jira bug was first dressed up as. Nothing a run is told changes: all 626 recorded runs were replayed through the rules before and after (913 tracker calls and proposals, 129 refusals) and every answer is word for word the same. The end-of-run bug settlement and the approval prompt still use the older view and move in their own change.
+- 427ea22: The end-of-run bug settlement and the approval prompt now read a proposed bug through the same tracker-neutral description the refusal rules use, so the three judge and show one bug. Before, each took the title, the story link, the tags and the steps out of the call its own way, after a Jira bug had been dressed up as an Azure DevOps one; that conversion is removed. Nothing a run or a reviewer sees changes: the 86 bugs proposed across the recorded runs were settled and rendered before and after, and the output is the same character for character. One edge is deliberately different: a bug proposed with an empty title is shown as "(untitled)" where it used to be shown as nothing.
+- 9dd41b4: An audit of the tracker rules, as a test. Every rule that judges a bug is given the same situation as an Azure DevOps call and as a Jira call, and the test records what each run is told. It shows that the six bug rules already refuse a Jira bug where they refuse an Azure DevOps one, and names three gaps for the next changes: one refusal tells a Jira run to pass `parentId` (the Jira argument is `storyKey`), one writes a Jira key as "#TOOL-83", and the defect-profile skill reads Azure DevOps only. `ENGINE_MAP.md` records this. No change to the package's behaviour.
+- d598e89: Two refusals now speak to a Jira run in Jira's words. A bug proposed without its story link was told to add `parentId`, an argument `jira.create_bug` does not have; it is now told to add `storyKey: "TOOL-6"`. A bug refused as a duplicate named the existing one as "#TOOL-83"; it is now "TOOL-83", in the refusal and in the run report (which still reads the older form from earlier run records). Nothing changes for Azure DevOps, and no bug is refused or allowed that was not before. The roadmap and the release plan are corrected to say what the tracker audit found: Jira bugs were already held to the same rules.
+
 ## 2.4.0
 
 ### Minor Changes
