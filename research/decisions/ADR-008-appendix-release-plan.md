@@ -101,6 +101,15 @@ are refused, with the same messages Azure DevOps users see.
 
 **What is not in it.** No new tracker.
 
+**Shipped on 1 Dec 2026**, ahead of the date above, as corrected: the two refusals in Jira's
+words, the neutral description of a bug read by the six bug rules, the end-of-run settlement and
+the approval prompt, and the defect profile for Jira. Tag `v2.5.0`; npm, the Marketplace and the
+GitHub release carry 2.5.0. The neutral vocabulary was proven by replaying the recorded runs (913
+tracker calls and proposals, 89 bugs, 129 refusals; then 86 bugs through the settlement and the
+prompt) with identical output. The defect profile for Jira was run twice on the Toolshop sandbox;
+that project has no closed bugs, so the default query has only been seen returning none. The
+document-search evaluation was not run again for this release, which does not touch the search.
+
 **Why it stays here.** It closes a gap for people using the product today, so new features move
 it back by one month only.
 
