@@ -22,6 +22,12 @@ import type { ContextBuilder } from "./context.js";
 import { OrderedContextBuilder, compactResult, SOURCE_CHARS, STEP_CHARS } from "./context.js";
 import { authorizationFailure, deniedOperationReason, operationKey } from "./denials.js";
 import { roleFor } from "../agents/roles.js";
+import {
+  REPAIR_ASK,
+  redoesDeniedRepair,
+  repairNote,
+  repairQuestion,
+} from "../heal/repair-approval.js";
 import type { HistoryItem, ModelClient, ProposedCall } from "./model.js";
 import type { ToolClient, ToolDescriptor } from "./tools.js";
 import { splitQualified } from "./tools.js";
@@ -218,6 +224,35 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
         "agent.approve_execution: the first run of the suite waits for a person; later runs in " +
         "this run go ahead under that approval",
     };
+  }
+
+  /**
+   * `agent.approve_repairs`: an edit the healer makes waits for a person —
+   * always, or only when the evidence behind it is in doubt
+   * (`heal/repair-approval.ts`). Once a reviewer has said no to a repair, the
+   * same selector may not be changed again in this run, in any role.
+   */
+  function withRepairApproval(
+    call: ProposedCall,
+    v: ReturnType<typeof gate.judge>,
+    role: string,
+  ): ReturnType<typeof gate.judge> {
+    const mode = config.approve_repairs ?? "off";
+    if (mode === "off" || v.decision !== "execute") return v;
+    const seen = ledger.read();
+    const denied = redoesDeniedRepair(call, seen);
+    if (denied)
+      return {
+        ...v,
+        decision: "refuse",
+        reason:
+          `${REPAIR_ASK}: a reviewer denied a repair of this locator for "${denied.test}"` +
+          (denied.reason ? ` — ${denied.reason}` : "") +
+          ". Leave the test as it is; it stays failing and is reported.",
+      };
+    if (role !== "heal") return v;
+    const why = repairQuestion(mode, call, seen);
+    return why ? { ...v, decision: "ask", reason: why } : v;
   }
 
   /**
@@ -881,7 +916,11 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
         // An operation the environment has already refused is refused here,
         // BEFORE the approval batch is assembled — so the reviewer is never
         // asked to approve a call that is known to be dead on arrival.
-        const gateVerdict = withExecutionApproval(call, gate.judge(call, tool));
+        const gateVerdict = withRepairApproval(
+          call,
+          withExecutionApproval(call, gate.judge(call, tool)),
+          role.name,
+        );
         const quoted = deniedOps.get(operationKey(call.toolName, call.args));
         verdicts.push({
           call,
@@ -1114,11 +1153,17 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
         // What the reviewer needs to know about these calls before deciding —
         // for a test design, which items are already covered by tests on disk.
         const extra = skill.approvalNote?.(calls, ledger.read());
+        // For a locator repair: what the two rankers said, and the edit itself.
+        const repairs = repairNote(
+          asks.filter((a) => a.verdict.reason.startsWith(REPAIR_ASK)).map((a) => a.call),
+          ledger.read(),
+        );
+        const note = [extra?.note, repairs].filter(Boolean).join("\n\n");
         const result = await approver.ask({
           approvalId,
           summary,
           calls,
-          ...(extra ? { note: extra.note } : {}),
+          ...(note ? { note } : {}),
           ...(extra?.covered ? { covered: extra.covered } : {}),
         });
         ledger.append(
@@ -1251,7 +1296,17 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
       // settles.
       if (asks.length > 0 && !approved && asks.length === verdicts.length) {
         const allDesign = asks.every((a) => a.call.toolName === "aqa.test_design");
-        if (allDesign && designDenials < MAX_DESIGN_DENIALS) {
+        // A denied locator repair is the reviewer answering the question they
+        // were asked, not the run failing: the test stays failing, the heal
+        // role ends for it (`roleFor`), and the rest of the run goes on.
+        const allRepairs = asks.every((a) => a.verdict.reason.startsWith(REPAIR_ASK));
+        if (allRepairs) {
+          notes.push(
+            `The reviewer DENIED the locator repair${
+              denialReason ? `: ${denialReason}` : ""
+            }. Do not change that locator again. Leave the test failing; it is reported as it stands.`,
+          );
+        } else if (allDesign && designDenials < MAX_DESIGN_DENIALS) {
           designDenials++;
           notes.push(
             `The reviewer DENIED the test design${

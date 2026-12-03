@@ -104,7 +104,7 @@ are refused, with the same messages Azure DevOps users see.
 **Shipped on 1 Dec 2026**, ahead of the date above, as corrected: the two refusals in Jira's
 words, the neutral description of a bug read by the six bug rules, the end-of-run settlement and
 the approval prompt, and the defect profile for Jira. Tag `v2.5.0`; npm, the Marketplace and the
-GitHub release carry 2.5.0. The neutral vocabulary was proven by replaying the recorded runs (913
+GitHub release carry 2.5.0; Zenodo DOI 10.5281/zenodo.24727815. The neutral vocabulary was proven by replaying the recorded runs (913
 tracker calls and proposals, 89 bugs, 129 refusals; then 86 bugs through the settlement and the
 prompt) with identical output. The defect profile for Jira was run twice on the Toolshop sandbox;
 that project has no closed bugs, so the default query has only been seen returning none. The
@@ -127,6 +127,16 @@ or confidence is low); `always`.
 
 **What is not in it.** No change to how repairs are found. The second tool is not edited from this
 repository.
+
+**Shipped on 3 Dec 2026**, ahead of the date above: the setting `agent.approve_repairs` with its
+three values, and two fixes found while testing it (the healer ranks the controls of the whole
+page; a locator inside an assertion line can be repaired while a design is completed). Tag
+`v2.6.0`; npm, the Marketplace and the GitHub release carry 2.6.0; Zenodo DOI
+10.5281/zenodo.24776784. With the setting off, 761 recorded runs replayed with no change. Run live
+on the Booker sandbox with `always` (run 20261202T222424Z): an approved repair was applied and the
+suite went from 5 to 15 passed; a denied repair wrote nothing and the run went on. `on-disagreement`
+was checked by unit tests and by replay, not by a live run. The document-search evaluation was not
+run again for this release, which does not touch the search.
 
 **Why it comes before memory.** These approvals and denials are the facts memory learns from.
 

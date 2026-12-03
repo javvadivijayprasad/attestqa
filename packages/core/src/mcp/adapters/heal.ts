@@ -173,7 +173,15 @@ export class HealTools implements ToolClient {
         artefacts: [],
       };
 
-    const candidates = rankCandidates(hit.pageAtFailure, failedSelector);
+    // On a long page the snapshot kept with the failure is only its top; the
+    // controls of the whole page come with it, and both are ranked.
+    const candidates = rankCandidates(
+      hit.controlsAtFailure
+        ? `${hit.pageAtFailure}
+${hit.controlsAtFailure}`
+        : hit.pageAtFailure,
+      failedSelector,
+    );
     if (candidates.length === 0)
       return {
         ok: true,
@@ -244,6 +252,7 @@ interface LedgerFailure {
   file: string;
   message: string;
   pageAtFailure?: string;
+  controlsAtFailure?: string;
 }
 
 /**
@@ -283,6 +292,9 @@ export function failuresFromLedger(events: Parameters<typeof completedCalls>[0])
         file: typeof f?.["file"] === "string" ? f["file"] : "",
         message: typeof f?.["message"] === "string" ? f["message"] : "",
         ...(typeof f?.["pageAtFailure"] === "string" ? { pageAtFailure: f["pageAtFailure"] } : {}),
+        ...(typeof f?.["controlsAtFailure"] === "string"
+          ? { controlsAtFailure: f["controlsAtFailure"] }
+          : {}),
       });
     }
   }

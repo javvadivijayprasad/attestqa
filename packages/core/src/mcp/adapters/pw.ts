@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { testsByTitle } from "../../design/test-design.js";
+import { INTERACTIVE } from "../../heal/locator.js";
 import { isUnexpectedPass } from "../../triage/report.js";
 import type { ToolClient, ToolDescriptor, ToolResult } from "../../runtime/tools.js";
 import { FsTools } from "./fs.js";
@@ -38,6 +39,15 @@ export interface TestRunSummary {
      * guessing at one.
      */
     pageAtFailure?: string;
+    /**
+     * Only when `pageAtFailure` was cut short: every control of the WHOLE page
+     * that can be clicked or typed into, one snapshot line each. The cut keeps
+     * the failure small enough to read, and on a long page it also hid the
+     * controls below it: in run 20261202T213616Z the contact form at the foot
+     * of the Booker home page was never in the 4,000 characters kept, so
+     * `aqa.heal_locator` answered "not on the page" for a field that was.
+     */
+    controlsAtFailure?: string;
     /**
      * Playwright's own evidence for the failure, as it wrote it to disk
      * (absolute paths): the screenshot taken at the failure and the trace.
@@ -552,7 +562,8 @@ function walkSuites(
         title,
         file: f,
         message: firstError(spec),
-        ...(page ? { pageAtFailure: page } : {}),
+        ...(page ? { pageAtFailure: page.shown } : {}),
+        ...(page?.controls ? { controlsAtFailure: page.controls } : {}),
         ...(screenshot ? { screenshot } : {}),
         ...(trace ? { trace } : {}),
       });
@@ -600,7 +611,7 @@ function durationOf(spec: { tests?: Array<{ results?: unknown[] }> }): number {
  */
 function pageAtFailure(spec: {
   tests?: Array<{ results?: Array<{ attachments?: Array<{ name?: string; path?: string }> }> }>;
-}): string | undefined {
+}): { shown: string; controls?: string } | undefined {
   for (const t of spec.tests ?? []) {
     for (const r of t.results ?? []) {
       const a = (r.attachments ?? []).find((x) => x.name === "error-context" && x.path);
@@ -615,13 +626,35 @@ function pageAtFailure(spec: {
       // source around the failing line. The page is what cannot be guessed.
       const yaml = /```yaml\n([\s\S]*?)```/.exec(text)?.[1];
       const body = (yaml ?? text).trim();
-      return body.length > PAGE_SNAPSHOT_CHARS
-        ? `${body.slice(0, PAGE_SNAPSHOT_CHARS)}\n… (snapshot truncated)`
-        : body;
+      if (body.length <= PAGE_SNAPSHOT_CHARS) return { shown: body };
+      const controls = controlLines(body);
+      return {
+        shown: `${body.slice(0, PAGE_SNAPSHOT_CHARS)}\n… (snapshot truncated)`,
+        ...(controls ? { controls } : {}),
+      };
     }
   }
   return undefined;
 }
+
+/** The snapshot lines of the controls `aqa.heal_locator` ranks, from the whole page. */
+export function controlLines(snapshot: string): string {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const line of snapshot.split("\n")) {
+    const m = /^\s*-\s+([a-z][a-z-]*)\s*(?:"([^"]*)")?/i.exec(line);
+    if (!m || !INTERACTIVE.has((m[1] ?? "").toLowerCase())) continue;
+    const kept = `- ${(m[1] ?? "").toLowerCase()}${m[2] !== undefined ? ` "${m[2]}"` : ""}`;
+    if (seen.has(kept)) continue;
+    seen.add(kept);
+    out.push(kept);
+    if (out.length >= MAX_CONTROL_LINES) break;
+  }
+  return out.join("\n");
+}
+
+/** A page with more controls than this is listed up to here; the healer is ranking, not reading. */
+const MAX_CONTROL_LINES = 200;
 
 /** Enough of the page to find the control; not so much that it drowns the step. */
 const PAGE_SNAPSHOT_CHARS = 4000;

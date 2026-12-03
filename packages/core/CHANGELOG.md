@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.6.0
+
+### Minor Changes
+
+- bb0d7f2: A locator repair can wait for a person. A new optional setting, `agent.approve_repairs`, takes `off` (the default: repairs are applied without asking, as before), `on-disagreement` or `always`. With `on-disagreement` the run asks only when the evidence behind a repair is in doubt: the two rankers put different candidates first, nothing on the page matched the locator that failed, the new locator is not one of the candidates read from the page, or the edit is not about a locator the run read the page for. The approval shows the test, the failed locator, each ranker's pick and score, whether they agree, the other tests failing on the same locator, and the old and new text. A denial writes nothing, leaves the test failing and reported, and the run does not change that locator again. How repairs are found and ranked is unchanged, and so are the ledger events and the approval file format.
+
+### Patch Changes
+
+- 32107fa: The citation file and `VERSIONS.md` carry the Zenodo DOI of version 2.5.0 (10.5281/zenodo.24727815). Docs only.
+- 5b610f8: Record that 2.5.0 shipped. `VERSIONS.md` now shows 2.5.0 as current (npm and the Marketplace, 1 Dec 2026) and names `release/2.6.0` as the branch the next version is built on; `ROADMAP.md` moves 2.5.0 from planned to shipped; the release-plan appendix of ADR-008 records what shipped and how it was verified. Docs only.
+- c38f902: A locator that sits inside an `expect(...)` line can be repaired while a run is also completing or changing design items. The rule that keeps existing tests as they are compared assertion lines as text, so the repaired line read as a lost assertion and the edit was refused until the run ended blocked. The change is now accepted when the line keeps the same matcher and expected value and the new locator is one of the candidates read from the page for the old one. A changed assertion with no such reading behind it is still refused.
+- 7f279c4: The locator healer now sees the controls of the whole page. The page snapshot kept with a failing test is its first 4,000 characters, and that was all `aqa.heal_locator` ranked, so on a long page a control lower down was reported as not on the page (a contact form at the foot of a home page, for example) and the repair was never proposed. When the snapshot is cut, the failure now also carries one line for each clickable or typeable control of the whole page, and the healer ranks those too. Nothing changes for a page that fits.
+
 ## 2.5.0
 
 ### Minor Changes

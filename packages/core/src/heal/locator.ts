@@ -61,7 +61,7 @@ export function candidatesFrom(snapshot: string): LocatorCandidate[] {
   return out;
 }
 
-const INTERACTIVE = new Set([
+export const INTERACTIVE = new Set([
   "button",
   "link",
   "menuitem",

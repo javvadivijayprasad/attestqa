@@ -15,6 +15,7 @@ import type {
 import { DEFAULT_CAPABILITIES, DEFAULT_POLICY, POLICY_CLASSES } from "./types.js";
 import { isRegisteredProvider, registeredProviderNames } from "./runtime/registry.js";
 import { knowledgePathProblem } from "./knowledge/paths.js";
+import { REPAIR_APPROVAL_MODES } from "./heal/repair-approval.js";
 
 /**
  * Loads the `agent:` section of `ai-quality.config.yaml` (PLAN §0.3). JSON is
@@ -161,6 +162,16 @@ export function agentConfigFromObject(raw: unknown, source = "<config>"): AgentC
     approve_execution = agent["approve_execution"];
   }
 
+  let approve_repairs: AgentConfig["approve_repairs"];
+  if (agent["approve_repairs"] !== undefined) {
+    const v = str(agent["approve_repairs"]);
+    if (v === undefined || !(REPAIR_APPROVAL_MODES as string[]).includes(v))
+      throw new ConfigError(
+        `${source}: agent.approve_repairs must be one of ${REPAIR_APPROVAL_MODES.join(", ")}`,
+      );
+    approve_repairs = v as AgentConfig["approve_repairs"];
+  }
+
   const knowledge = knowledgeConfig(agent["knowledge"], `${source}: agent.knowledge`);
 
   return {
@@ -173,6 +184,8 @@ export function agentConfigFromObject(raw: unknown, source = "<config>"): AgentC
     ...(test_types ? { test_types } : {}),
     ...(llm_fallback ? { llm_fallback } : {}),
     ...(approve_execution !== undefined ? { approve_execution } : {}),
+    // Only when set: a config without it hashes as before.
+    ...(approve_repairs !== undefined ? { approve_repairs } : {}),
     // Only when set, like the keys above: a config without it hashes as before.
     ...(knowledge ? { knowledge } : {}),
   };
