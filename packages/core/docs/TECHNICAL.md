@@ -192,6 +192,13 @@ results before the design reaches a person. A path must be relative and stay ins
 the workspace; an unknown key under `knowledge` is an error. Like every optional key, it is part
 of the loaded config only when set, so a config without it keeps the `configHash` it had.
 
+`agent.approve_repairs` is optional and absent by default (2.6.0): `off`, `on-disagreement` or
+`always`; any other value is an error. Absent or `off`, a locator repair is applied without
+asking, as before. Otherwise an edit made while repairing a locator is judged `ask` and goes
+through the ordinary approval: the same `policy`, `approval_requested` and `approval_resolved`
+events and the same approval file, with the evidence in the file's existing `note`. Like every
+optional key, it is part of the loaded config only when set.
+
 `configHash` in the `request` event is `sha256(JSON.stringify(config))` — so any config change is
 visible in the ledger, and the golden fixture fails on drift.
 

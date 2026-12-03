@@ -23,6 +23,7 @@
 import type { AnyRunEvent } from "../types.js";
 import { asArray, asRecord, completedCalls, successful } from "../verify/evidence.js";
 import { CATCHES, stuckAction } from "../heal/locator.js";
+import { deniedRepairs } from "../heal/repair-approval.js";
 import { ownTestTitles } from "../triage/settle.js";
 import {
   isPartialRead,
@@ -225,11 +226,25 @@ function healableFailure(
     }))
     .filter((h) => h.selector !== "" && !h.selector.startsWith("("));
 
+  // Repairs a reviewer denied (`agent.approve_repairs`). The same ending as
+  // the healer's own "not there": the failure stands and goes back to the
+  // default role, which may report it but may not make the denied change
+  // (`withRepairApproval` in the loop). A denial with a reading behind it
+  // stands while the test still waits on that selector; one without stands for
+  // the test by name.
+  const denied = deniedRepairs(events, (before) => healableFailure(before, storyId)?.title);
+
   for (const raw of asArray(asRecord(last.result)?.["failures"])) {
     const f = asRecord(raw);
     const title = typeof f?.["title"] === "string" ? f["title"] : "";
     const message = typeof f?.["message"] === "string" ? f["message"] : "";
     if (!title) continue;
+    if (
+      denied.some(
+        (d) => d.test === title.trim() && (d.selector === "" || message.includes(d.selector)),
+      )
+    )
+      continue;
     if (nothingToHeal.some((h) => h.test === title.trim() && message.includes(h.selector)))
       continue;
     if (otherStory?.has(title)) continue;
