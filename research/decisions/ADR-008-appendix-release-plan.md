@@ -128,6 +128,16 @@ or confidence is low); `always`.
 **What is not in it.** No change to how repairs are found. The second tool is not edited from this
 repository.
 
+**Shipped on 3 Dec 2026**, ahead of the date above: the setting `agent.approve_repairs` with its
+three values, and two fixes found while testing it (the healer ranks the controls of the whole
+page; a locator inside an assertion line can be repaired while a design is completed). Tag
+`v2.6.0`; npm, the Marketplace and the GitHub release carry 2.6.0; Zenodo DOI
+10.5281/zenodo.24776784. With the setting off, 761 recorded runs replayed with no change. Run live
+on the Booker sandbox with `always` (run 20261202T222424Z): an approved repair was applied and the
+suite went from 5 to 15 passed; a denied repair wrote nothing and the run went on. `on-disagreement`
+was checked by unit tests and by replay, not by a live run. The document-search evaluation was not
+run again for this release, which does not touch the search.
+
 **Why it comes before memory.** These approvals and denials are the facts memory learns from.
 
 ## Between 2.6.0 and 2.7.0: the vector search plug-in
