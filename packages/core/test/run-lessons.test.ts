@@ -431,6 +431,85 @@ describe("append-only completion of the spec", () => {
     expect(appendOnlySpec(write(weaker), events())).toMatch(/would lose an assertion/);
   });
 
+  // 20261202T221008Z (Booker #91): the healer's repair of a locator that sits
+  // inside an `expect(...)` line was refused five times as a lost assertion,
+  // and the run blocked. The rule's own message allows a locator change.
+  const reading = (candidate: string, score = 31) => {
+    const callId = ++id;
+    return [
+      {
+        ...base,
+        eventId: callId,
+        kind: "call",
+        payload: {
+          server: "aqa",
+          toolName: "heal_locator",
+          args: { test: "AC-1: Logout offers Login again" },
+          startedAt: 0,
+        },
+      },
+      {
+        ...base,
+        eventId: ++id,
+        kind: "observation",
+        payload: {
+          eventIdOfCall: callId,
+          ok: true,
+          result: {
+            test: "AC-1: Logout offers Login again",
+            failedSelector: "getByRole('menuitem', { name: 'Login' })",
+            candidates: [
+              {
+                role: "menuitem",
+                name: candidate,
+                expression: `page.getByRole("menuitem", { name: "${candidate}" })`,
+                why: "",
+                score,
+              },
+            ],
+            controlOnPage: score >= 10,
+          },
+          artefacts: [],
+          durationMs: 1,
+        },
+      },
+    ] as unknown as AnyRunEvent[];
+  };
+  const REPAIRED = OLD.replace(
+    '{ name: "Login" })).toBeVisible',
+    '{ name: "Log in" })).toBeVisible',
+  );
+
+  it("allows a locator inside an assertion line to be repaired from a heal reading", () => {
+    expect(appendOnlySpec(write(REPAIRED), [...events(), ...reading("Log in")])).toBeUndefined();
+  });
+
+  it("still refuses that change when no reading is about the locator", () => {
+    expect(appendOnlySpec(write(REPAIRED), events())).toMatch(/would lose an assertion/);
+  });
+
+  it("still refuses it when the reading found no matching control", () => {
+    expect(appendOnlySpec(write(REPAIRED), [...events(), ...reading("Log in", 1)])).toMatch(
+      /would lose an assertion/,
+    );
+  });
+
+  it("still refuses it when the new locator is not a candidate of the reading", () => {
+    expect(appendOnlySpec(write(REPAIRED), [...events(), ...reading("Sign in")])).toMatch(
+      /would lose an assertion/,
+    );
+  });
+
+  it("still refuses it when what the line asserts changes with the locator", () => {
+    const softer = REPAIRED.replace(
+      '{ name: "Log in" })).toBeVisible()',
+      '{ name: "Log in" })).toBeAttached()',
+    );
+    expect(appendOnlySpec(write(softer), [...events(), ...reading("Log in")])).toMatch(
+      /would lose an assertion/,
+    );
+  });
+
   it("refuses a new test with no @design tag for the item", () => {
     const untagged = OLD + D5.replace("  // @design:D5\n", "");
     expect(appendOnlySpec(write(untagged), events())).toMatch(/carry no @design tag/);
