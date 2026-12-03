@@ -376,6 +376,27 @@ approval. With Jira that gives three decisions per story, in order: the test des
 posts the test cases to the QA sub-task), the execution, and any bug — bugs are put to you only
 after execution has finished, for tests still failing in the final run.
 
+**Approving locator repairs.** When a test fails because a locator no longer matches, the run
+reads the page, ranks what is on it and changes the locator in the spec. By default nobody is
+asked. Set `approve_repairs` in the config to see the change first:
+
+```yaml
+agent:
+  approve_repairs: on-disagreement # off (default) | on-disagreement | always
+```
+
+- `on-disagreement` asks only when the evidence is in doubt: the two rankers (attestqa's own
+  and pw-self-heal) put different candidates first, nothing on the page matched the locator that
+  failed, the new locator is not one of the candidates read from the page, or the edit is not
+  about a locator the run read the page for.
+- `always` asks about every edit made while repairing.
+
+The prompt shows the test, the locator that failed, what each ranker picked and its score,
+whether they agree, any other tests failing on the same locator, and the old and new text. If
+you deny it, nothing is written, the test stays failing and is reported, and the run does not
+try that locator again. pw-self-heal usually scores below its own threshold here, because it is
+given only each control's role and name; the prompt says so and it is not a reason to ask.
+
 ### Approving from a file instead
 
 For runs nobody is watching, `--approval file` writes each request to

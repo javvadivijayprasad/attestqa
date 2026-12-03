@@ -523,6 +523,14 @@ export interface AgentConfig {
    */
   approve_execution?: boolean;
   /**
+   * Whether an edit made while repairing a locator waits for a person, with
+   * what the two rankers said shown beside it. `off` (the default): repairs
+   * are applied without asking, as before. `on-disagreement`: asks when the
+   * rankers differ, nothing on the page matched, the edit is not one of the
+   * candidates, or no reading stands behind it. `always`: every such edit.
+   */
+  approve_repairs?: "off" | "on-disagreement" | "always";
+  /**
    * The project's own documents the agent may search (ADR-008): folders or
    * files, relative to the workspace. Absent: no search, and a config without
    * the key hashes as it always did.

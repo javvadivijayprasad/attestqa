@@ -35,6 +35,7 @@ import {
   otherStoryTestTitles,
 } from "../design/test-design.js";
 import { CATCHES, stuckAction } from "../heal/locator.js";
+import { isBackedLocatorChange } from "../heal/repair-approval.js";
 import { routePathOf, testsPreExisted } from "../route/route.js";
 import { isFullRun, suiteChangedSinceLastFullRun } from "../runtime/rerun.js";
 import { ABSOLUTE_GOTO, hasAgentTag } from "../verify/story-to-tests.js";
@@ -2946,7 +2947,25 @@ export function appendOnlySpec(
         .map((l) => l.trim())
         .filter((l) => /\bexpect\s*(?:\(|\.\s*(?:poll|soft)\s*\(|$)/.test(l));
     const kept = new Set(expects(next));
-    if (expects(body).some((l) => !kept.has(l))) weakened.push(title);
+    const gone = expects(body).filter((l) => !kept.has(l));
+    if (gone.length === 0) continue;
+    // The one change this rule's own message allows: a locator repaired from
+    // what aqa.heal_locator read on the page. When the locator sits inside the
+    // `expect(...)` line, the line's text changes and it read as a lost
+    // assertion: in 20261202T221008Z the healer's correct repair of
+    // `expect(page.getByText("Book now today").first()).toBeVisible()` was
+    // refused five times and the run blocked. Each line that went must be
+    // matched by a new line with the same matcher whose locator is a candidate
+    // of a reading about the old one.
+    const had = new Set(expects(body));
+    const added = expects(next).filter((l) => !had.has(l));
+    const repaired = gone.every((l) => {
+      const i = added.findIndex((a) => isBackedLocatorChange(l, a, events));
+      if (i === -1) return false;
+      added.splice(i, 1);
+      return true;
+    });
+    if (!repaired) weakened.push(title);
   }
   if (lost.length > 0 || weakened.length > 0)
     return (
