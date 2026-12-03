@@ -61,6 +61,12 @@ From a user story in **Jira or Azure DevOps** to governed Playwright tests.
   fix in Jira's words, and the defect profile can be built from Jira
   (`--skill defect-profile --tracker jira`). Smaller than first planned: an audit showed the bug
   rules already applied to both trackers.
+- **2.6.0** (3 Dec 2026) — approved locator repairs: with `agent.approve_repairs` set to
+  `on-disagreement` or `always`, a locator repair waits for a person, who sees the failed locator,
+  what each of the two rankers picked and their scores, the other tests failing on it, and the old
+  and new text. A denial leaves the test failing and reported. Off by default. With it, two fixes
+  found by testing it: the healer ranks the controls of the whole page, and a locator inside an
+  assertion line can be repaired while a design is being completed.
 
 ### Planned — one feature per minor, on the 15th of the month
 
@@ -70,7 +76,6 @@ date does not move. The near-term sequence below is committed; the technical pla
 
 | Release | Target | Feature |
 | --- | --- | --- |
-| **v2.6.0** | 15 Apr 2027 | **Approved locator repairs** — a repair the two rankers agree on, or that a person approves, with the before/after evidence. Off by default. |
 | **v2.7.0** | 15 May 2027 | **Memory across runs** — facts rebuilt from past run ledgers (a flaky test, which tests belong to a story, a repair that worked) and read through one governed, read-only tool; the model cannot write a fact. Uses the vector search plug-in when installed. Off by default. |
 | **v2.8.0** | 15 Jun 2027 | **Local web UI** — `aqa serve` runs the engine behind a browser on `127.0.0.1`; nothing leaves the machine. Parity with the VS Code extension, plus the dashboard and memory pages and a choice of the kinds of test for a run. Two new kinds: **responsive layout** and **cross-browser**. A signed Windows app wraps it later. |
 | **v2.9.0** | 15 Jul 2027 | **Budget reservation** — guarantee the healer a minimum budget slice so a stuck earlier phase cannot starve it. Opt-in. Settings become editable from the web UI (never secrets). |

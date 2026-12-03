@@ -2,7 +2,7 @@
 
 Governed, open-source end-to-end testing for any website. A model your company already pays for writes and runs ordinary Playwright tests in a folder you own, and attestqa refuses — in code, not in a prompt — to make a failing test pass by weakening it. Every step is written to a ledger you can audit.
 
-Status: **v2.5.0** (1 Dec 2026) — the engine and CLI are on npm as `attestqa`, the extension is on
+Status: **v2.6.0** (3 Dec 2026) — the engine and CLI are on npm as `attestqa`, the extension is on
 the VS Code Marketplace as `attestqa-vscode`, and the Bedrock and company sign-in plug-ins are on npm
 under `@attestqa/`. What is published where is in [VERSIONS.md](packages/core/docs/VERSIONS.md). The
 design set was approved on 10 October 2026 and is the frozen baseline in `Docs/baseline/`
@@ -23,7 +23,7 @@ design set was approved on 10 October 2026 and is the frozen baseline in `Docs/b
 | `packages/vscode` | The VS Code extension, `attestqa-vscode` on the Marketplace — a thin client of the `aqa` CLI |
 | `packages/provider-bedrock`, `packages/auth-azure`, `packages/auth-aws` | The plug-ins a config can name: Amazon Bedrock as a provider, and keyless sign-in with Microsoft Entra ID or AWS SSO. On npm as `@attestqa/provider-bedrock`, `@attestqa/auth-azure` and `@attestqa/auth-aws`, versioned independently of the engine |
 | `packages/*` | Other shared packages (`@attestqa/ui`, `@attestqa/client`) as they arrive |
-| `Winapp/` | The Windows desktop app (planned: a signed wrapper around the local web UI of v2.6.0) |
+| `Winapp/` | The Windows desktop app (planned: a signed wrapper around the local web UI of v2.8.0) |
 | `WebApplication/` | The web version, `@attestqa/server` (from v4.0.0) |
 | `TestRunApplication/` | One plain Playwright project per site under test, plus `targets.yaml` |
 | `Docs/` | The signed design baseline (frozen, in `Docs/baseline/`) and cross-package handoffs; see `Docs/README.md` |
