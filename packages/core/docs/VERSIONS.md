@@ -16,6 +16,7 @@ Check this table against reality before every release, with the commands below.
 | Runtime | `attestqa` | **2.6.0** (on npm 3 Dec 2026) | npm | `packages/core/package.json` |
 | Extension | `attestqa-vscode` | **2.6.0** (on the Marketplace 3 Dec 2026) | VS Code Marketplace | `packages/vscode/package.json` |
 | Plug-ins | `@attestqa/provider-bedrock`, `@attestqa/auth-aws`, `@attestqa/auth-azure` | **0.1.0** each (on npm 10 Nov 2026, unchanged by 2.3.0, 2.4.0, 2.5.0 and 2.6.0); versioned independently | npm | `packages/<plug-in>/package.json` |
+| Embedder plug-in | `@attestqa/embedder-bedrock` | **0.1.0**, **not published**: built on 4 Dec 2026 ahead of 2.7.0, the first engine version that loads an embedder; to be published with it | npm (first publish by hand) | `packages/embedder-bedrock/package.json` |
 | Archive | `attestqa` | every release; cite the concept DOI (see `CITATION.cff`) | Zenodo (GitHub release integration) | `CITATION.cff` |
 
 The next version is built on `release/2.7.0` (ADR-006); nothing is published until its tag. The

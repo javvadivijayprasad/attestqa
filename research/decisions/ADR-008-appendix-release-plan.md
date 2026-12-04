@@ -148,6 +148,16 @@ searching 5,000 passages took 6 ms on the maintainer's machine. The first embedd
 the Bedrock sign-in from 2.2.0, and a local model covers offline use. The core change that loads
 it ships in 2.7.0.
 
+**Built on 4 Dec 2026** as `packages/embedder-bedrock` (`@attestqa/embedder-bedrock` 0.1.0): Titan
+Text Embeddings v2 through the AWS credential chain, at 256, 512 or 1,024 values, normalised. It
+imports nothing from the core, so it does not wait for 2.7.0 to build. It is not published: until
+the core loads it, it does nothing for a user, so it goes to npm with 2.7.0. Tested offline through
+the real AWS SDK against a local server; not yet called against Bedrock itself. The local model for
+offline use is not built. One measurement to keep in mind for the combined mode: keyword search
+alone finds the answer in the first five for 66 of the 67 answerable questions of the three gold
+sets, whose wording is close to the documents, so the gold sets need paraphrased questions before
+they can show whether vectors help.
+
 ## 2.7.0: retrospective memory (15 May 2027)
 
 **The problem today.** Every run starts from nothing. A test that passed six times and failed
