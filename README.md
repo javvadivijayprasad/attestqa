@@ -22,6 +22,7 @@ design set was approved on 10 October 2026 and is the frozen baseline in `Docs/b
 | `packages/core` | The governed runtime and the `aqa` CLI, published on npm as `attestqa` (history imported from agentic-qa) |
 | `packages/vscode` | The VS Code extension, `attestqa-vscode` on the Marketplace — a thin client of the `aqa` CLI |
 | `packages/provider-bedrock`, `packages/auth-azure`, `packages/auth-aws` | The plug-ins a config can name: Amazon Bedrock as a provider, and keyless sign-in with Microsoft Entra ID or AWS SSO. On npm as `@attestqa/provider-bedrock`, `@attestqa/auth-azure` and `@attestqa/auth-aws`, versioned independently of the engine |
+| `packages/embedder-bedrock` | An embedder plug-in: text to vectors with Amazon Titan on Bedrock. Built ahead of v2.7.0, the first version that loads it; not on npm yet |
 | `packages/*` | Other shared packages (`@attestqa/ui`, `@attestqa/client`) as they arrive |
 | `Winapp/` | The Windows desktop app (planned: a signed wrapper around the local web UI of v2.8.0) |
 | `WebApplication/` | The web version, `@attestqa/server` (from v4.0.0) |
