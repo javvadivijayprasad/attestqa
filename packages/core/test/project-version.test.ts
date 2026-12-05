@@ -7,6 +7,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -98,6 +99,30 @@ describe("the project's version", () => {
     expect(renamed?.changes).toMatch(/^sha256:/);
     expect(renamed?.changes).not.toBe(removed?.changes);
     expect(renamed?.commit).toBe(clean?.commit);
+  });
+
+  it("leaves the ledger out when the workspace is reached under another name", () => {
+    // What a Windows short name does on a build machine: git names the
+    // repository one way, the caller another.
+    const dir = repo();
+    mkdirSync(join(dir, "ledgers", "runs"), { recursive: true });
+    writeFileSync(join(dir, "ledgers", "runs", "events.jsonl"), "{}");
+    const link = `${dir}-link`;
+    symlinkSync(dir, link, "junction");
+    made.push(link);
+    expect(projectVersion(link)?.dirty).toBe(true);
+    expect(projectVersion(link, { exclude: [join(link, "ledgers")] })?.dirty).toBe(false);
+    expect(projectVersion(link, { exclude: [join(dir, "ledgers")] })?.dirty).toBe(false);
+    expect(projectVersion(dir, { exclude: [join(link, "ledgers")] })?.dirty).toBe(false);
+  });
+
+  it("hashes a subfolder's files by their path from that folder", () => {
+    const dir = repo();
+    writeFileSync(join(dir, "tests", "new.spec.ts"), "x");
+    const sub = projectVersion(join(dir, "tests"));
+    expect(sub?.changes).toMatch(/^sha256:[0-9a-f]{64}$/);
+    // The same file seen from the top has another path, so another hash.
+    expect(projectVersion(dir)?.changes).not.toBe(sub?.changes);
   });
 
   it("leaves out what runs leave behind, and the ledger wherever it is kept", () => {

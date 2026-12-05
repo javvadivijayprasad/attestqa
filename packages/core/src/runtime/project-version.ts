@@ -20,7 +20,7 @@
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 
 export interface ProjectVersion {
@@ -31,7 +31,7 @@ export interface ProjectVersion {
   /** Files of the workspace differ from that commit, or are not in it. */
   dirty: boolean;
   /**
-   * sha256 over the path and content of every such file. Absent when the
+   * sha256 over the path (from the workspace folder) and content of every such file. Absent when the
    * workspace is clean, and when the difference could not be read in full.
    */
   changes?: string;
@@ -65,7 +65,7 @@ function git(cwd: string, args: string[]): string | undefined {
   }
 }
 
-/** The paths `git status --porcelain=v1 -z` lists, relative to the repository root. */
+/** The paths `git status --porcelain=v1 -z` lists. git gives them from the repository root. */
 export function changedPaths(porcelain: string): string[] {
   const fields = porcelain.split("\0");
   const out: string[] = [];
@@ -84,6 +84,15 @@ function inside(dir: string, path: string): boolean {
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
+/** A folder under the one name the file system gives it; as given when it cannot be read. */
+function real(dir: string): string {
+  try {
+    return realpathSync.native(resolve(dir));
+  } catch {
+    return resolve(dir);
+  }
+}
+
 /**
  * `exclude` holds directories whose files are not the project's: the ledger of
  * the run, wherever `--ledger` put it.
@@ -92,9 +101,10 @@ export function projectVersion(
   workspace: string,
   opts: { exclude?: readonly string[] } = {},
 ): ProjectVersion | undefined {
-  const head = git(workspace, ["rev-parse", "--show-toplevel", "HEAD"]);
-  const [top, commit] = (head ?? "").split(/\r?\n/);
-  if (!top || !commit || !/^[0-9a-f]{40,64}$/.test(commit)) return undefined;
+  // The workspace's place in its repository ("" at the top, else "tests/"), then the commit.
+  const head = git(workspace, ["rev-parse", "--show-prefix", "HEAD"]);
+  const [prefix = "", commit] = (head ?? "").split(/\r?\n/);
+  if (!commit || !/^[0-9a-f]{40,64}$/.test(commit)) return undefined;
   const status = git(workspace, [
     "status",
     "--porcelain=v1",
@@ -105,9 +115,14 @@ export function projectVersion(
   ]);
   if (status === undefined) return undefined;
 
-  const root = resolve(top);
-  const excluded = (opts.exclude ?? []).map((d) => resolve(d));
+  // Paths are taken from the workspace as the file system names it, never
+  // from the repository root as git names it: the two can be one folder under
+  // two names (a Windows short name, a link), and then nothing is "inside".
+  const root = real(workspace);
+  const excluded = (opts.exclude ?? []).map(real);
   const paths = changedPaths(status)
+    .filter((p) => p.startsWith(prefix))
+    .map((p) => p.slice(prefix.length))
     .filter((p) => !p.split("/").some((part) => RUN_OUTPUT.has(part)))
     .filter((p) => !excluded.some((d) => inside(d, join(root, p))))
     .sort();
