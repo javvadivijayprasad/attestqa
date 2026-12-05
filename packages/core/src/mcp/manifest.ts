@@ -82,6 +82,8 @@ export const DEFAULT_MANIFEST: Manifest = {
   // ---------------------------------------------------------------- docs (in-process)
   // Reads the index `aqa index` built and returns passages. Writes nothing.
   "docs.search": { policyClass: "read" },
+  // What earlier runs observed, projected from their ledgers (2.7.0). Reads only.
+  "memory.recall": { policyClass: "read" },
 
   // ---------------------------------------------------------------- Azure DevOps: work items
   "ado.wit_work_item": {

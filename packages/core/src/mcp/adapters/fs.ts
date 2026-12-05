@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { unmask } from "../../design/edits.js";
 import type { ToolClient, ToolDescriptor, ToolResult } from "../../runtime/tools.js";
 import { testsByTitle } from "../../design/test-design.js";
@@ -12,9 +12,25 @@ import { testsByTitle } from "../../design/test-design.js";
 export class FsTools implements ToolClient {
   readonly server = "fs";
   private readonly root: string;
+  private readonly records: string[];
 
-  constructor(workspaceDir: string) {
+  /**
+   * `records` are folders the runtime writes and the agent may not: the ledger
+   * root. A ledger kept inside the workspace (the default, `.aqa`) was writable
+   * like any other folder there, and from 2.7.0 a run reads what earlier
+   * ledgers hold (`memory.recall`), so a file written there could pass for
+   * something an earlier run observed. Reading is as it was.
+   */
+  constructor(workspaceDir: string, opts: { records?: readonly string[] } = {}) {
     this.root = resolve(workspaceDir);
+    this.records = (opts.records ?? []).map((d) => resolve(d));
+  }
+
+  private inRecords(abs: string): boolean {
+    return this.records.some((d) => {
+      const r = relative(d, abs);
+      return r === "" || (!r.startsWith("..") && !isAbsolute(r));
+    });
   }
 
   async listTools(): Promise<ToolDescriptor[]> {
@@ -101,6 +117,11 @@ export class FsTools implements ToolClient {
     const abs = this.inside(rel);
     if (!abs) return fail(`path escapes the workspace: ${rel}`);
     if (name !== "list_dir" && isSecretPath(rel)) return fail(secretRefusal(rel));
+    if ((name === "write_file" || name === "replace_in_file") && this.inRecords(abs))
+      return fail(
+        `${rel} is inside the run records, which only the runtime writes. A run may read them; ` +
+          "it may not change or add to them. Write test files in the project's own folders.",
+      );
 
     switch (name) {
       case "read_file": {

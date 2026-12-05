@@ -135,6 +135,11 @@ const CONFIRMED: Record<string, string> = {
   "reviewer-denied": "a person's denial",
 };
 
+/** What confirmed a fact, as a person would say it. */
+export function confirmationInWords(confirmedBy: string): string {
+  return CONFIRMED[confirmedBy] ?? confirmedBy;
+}
+
 export function renderList(facts: readonly Fact[], kind?: string): string {
   const shown = kind ? facts.filter((f) => f.kind === kind) : facts;
   if (shown.length === 0) return "aqa memory: no facts\n";

@@ -43,8 +43,11 @@ describe("story-to-tests skill", () => {
     ).toBe(true);
     // Plus the project's documents (2.4.0): a tool the skill allows, and one
     // that reaches the model only when the project has configured it.
-    expect(skill.sourceTools).toEqual([...STORY_TO_TESTS_SOURCES, "docs.search"]);
+    // And what earlier runs observed (2.7.0), on the same terms: allowed, and
+    // reaching the model only when --servers names memory.
+    expect(skill.sourceTools).toEqual([...STORY_TO_TESTS_SOURCES, "docs.search", "memory.recall"]);
     expect(skill.allowedTools).toContain("docs.search");
+    expect(skill.allowedTools).toContain("memory.recall");
   });
 
   it("tells the model the verifier decides done, and names every check", () => {

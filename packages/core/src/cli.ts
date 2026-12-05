@@ -51,6 +51,7 @@ import { normId, TRACKERS, type Tracker } from "./design/ids.js";
 import { TcgTools } from "./mcp/adapters/tcg.js";
 import { SynthdataTools } from "./mcp/adapters/synthdata.js";
 import { DocsTools } from "./mcp/adapters/docs.js";
+import { MemoryTools } from "./mcp/adapters/memory.js";
 import { generateSeed, renderSeed } from "./seed/seed.js";
 import { buildIndex, readIndex, renderIndex } from "./knowledge/build.js";
 import { FACT_KINDS } from "./memory/facts.js";
@@ -115,7 +116,7 @@ declare const __AQA_COMMIT__: string | undefined;
 export const COMMIT = typeof __AQA_COMMIT__ === "string" ? __AQA_COMMIT__ : "unknown";
 
 /** In-process adapters, by `--servers` name. */
-export const LOCAL_SERVERS = ["fs", "bdd2pw", "pw", "tcg", "synthdata", "jira", "docs"];
+export const LOCAL_SERVERS = ["fs", "bdd2pw", "pw", "tcg", "synthdata", "jira", "docs", "memory"];
 /**
  * `tcg` and `synthdata` are site-specific (they need TCG_URL, and SYNTHDATA_CMD
  * or SYNTHDATA_CLI), so they are opt-in rather than on by default.
@@ -219,6 +220,8 @@ Usage:
       (Cloud) or JIRA_PAT (Data Center) in .env; a number means Azure DevOps.
       --dry-run: load config, connect servers, list tools with their gate class,
       make no model or tool calls, exit 0.
+      --servers: add "memory" to the list to offer the read-only memory.recall tool,
+      which answers from the ledgers of earlier runs (off unless named).
       --fresh (evaluation only): design and author the story from scratch — earlier
       runs and existing coverage are ignored. The run stops at once if the story's
       scenarios are still in the feature file; move them aside first.
@@ -450,6 +453,8 @@ async function buildTooling(
    * project that has not asked for document search never gets the tool.
    */
   knowledge?: AgentConfig["knowledge"],
+  /** The run being started, so `memory.recall` reads the runs before it and not itself. */
+  currentRunId?: string,
 ): Promise<{
   specs: ServerSpec[];
   tools: ToolClient;
@@ -523,7 +528,10 @@ async function buildTooling(
     : await (async () => {
         const mcp = new McpToolClient(specs, DEFAULT_MANIFEST);
         const clients: ToolClient[] = specs.length > 0 ? [mcp] : [];
-        if (wanted.includes("fs")) clients.push(new FsTools(workspace));
+        if (wanted.includes("fs"))
+          clients.push(
+            new FsTools(workspace, { records: [resolve(flag(args, "--ledger") ?? ".aqa")] }),
+          );
         if (wanted.includes("bdd2pw")) {
           // The pair, or neither. bdd2pw will not send a prompt without the
           // sidecar, and this runtime will not ask it to: a provider set
@@ -568,6 +576,9 @@ async function buildTooling(
           );
         if (wanted.includes("docs") && knowledge)
           clients.push(new DocsTools(workspace, resolve(flag(args, "--ledger") ?? ".aqa")));
+        // What earlier runs observed (2.7.0). Off unless --servers names it.
+        if (wanted.includes("memory"))
+          clients.push(new MemoryTools(resolve(flag(args, "--ledger") ?? ".aqa"), currentRunId));
         return { tools: new CompositeTools(clients), close: () => mcp.close() };
       })();
   return { specs, ...built, workspace };
@@ -865,6 +876,7 @@ async function live(
     config.llm_fallback,
     tracker === "jira" ? JIRA_SERVERS : DEFAULT_SERVERS,
     config.knowledge,
+    ledger.runId,
   );
   try {
     const planName = config.scope.test_plans[0];
@@ -885,6 +897,9 @@ async function live(
     // prompt of a run that has the tool, so a run without it reads as before.
     const docsOffered = (await mcpTools.listTools()).some(
       (t) => t.server === "docs" && t.name === "search",
+    );
+    const memoryOffered = (await mcpTools.listTools()).some(
+      (t) => t.server === "memory" && t.name === "recall",
     );
     const skill =
       skillName === "defect-profile"
@@ -909,6 +924,7 @@ async function live(
             ...(args.includes("--fresh") ? { fresh: true } : {}),
             ...(examplesOffered ? { examplesOffered: true } : {}),
             ...(docsOffered ? { docsOffered: true } : {}),
+            ...(memoryOffered ? { memoryOffered: true } : {}),
             // The document index as it is now, for a design carried from an
             // earlier run that cites a passage of it.
             knowledgePassages: () => {
