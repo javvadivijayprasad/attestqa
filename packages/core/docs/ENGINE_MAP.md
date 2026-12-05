@@ -26,6 +26,8 @@ On 18 Oct, seven Toolshop runs each stopped on a different problem. Each fix was
 | 10 | Verify | Gaps between what was asked and what exists; one retry, then blocked | `verify/story-to-tests.ts`, `triage/step.ts` |
 | 11 | Report | `jira.record_qa` / ADO comment; stage lines and totals in the terminal | `report/qa-record.ts`, `runtime/stages.ts` |
 
+**Memory (2.7.0, first slice) is outside this pipeline.** `aqa memory rebuild` (`memory/facts.ts`, `memory/store.ts`) projects four kinds of fact from the run ledgers: a flaky test, a story's tests, a repair that worked, a repair a person denied. Each names the ledger events it came from and what confirmed it; the agent's own words confirm nothing. It reuses `repairEvidence` and `deniedRepairs` (`heal/repair-approval.ts`) and `fileTextFromEvents` and `scenarioStoryTags` (`design/test-design.ts`), so a change to any of those changes the facts: raise `FACTS_VERSION` when it does. No stage, rule or loop control reads a fact in this slice.
+
 ## 3. Agents (roles)
 
 There is **one model**. A *role* narrows the tools and instructions it sees. Code chooses the role from the ledger; the model never chooses it.
