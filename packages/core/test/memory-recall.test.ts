@@ -534,7 +534,9 @@ describe("the run records are not the agent's to write", () => {
       ledgerFile,
       ".aqa/memory/facts.jsonl",
       ".aqa/runs/r0/events.jsonl",
-      ".aqa\\x.txt",
+      "tests/../.aqa/x.txt",
+      // A backslash separates folders on Windows only; elsewhere it is part of a file's name.
+      ...(process.platform === "win32" ? [".aqa\\x.txt"] : []),
     ]) {
       const w = await fs.call("fs", "write_file", { path, content: "{}" });
       expect(w.ok, path).toBe(false);
