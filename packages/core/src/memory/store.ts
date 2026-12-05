@@ -128,6 +128,8 @@ export function summaryOf(f: Fact): string {
 
 const CONFIRMED: Record<string, string> = {
   "suite-results": "two results of the suite, with nothing changed between them",
+  "suite-results-across-runs":
+    "two results of the suite, in two runs that started from the same version of the project (the application's version is not known)",
   "suite-green": "the suite's own result",
   "suite-green-and-reviewer-approved": "the suite's own result, and a person's approval",
   "reviewer-denied": "a person's denial",

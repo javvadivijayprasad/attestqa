@@ -51,6 +51,8 @@ export interface LoopDeps {
    * published, and only the bug it hit showed which engine it was.
    */
   versions?: Record<string, string>;
+  /** The project under test as the run found it (`runtime/project-version.ts`); into the request event. */
+  project?: { commit: string; tree?: string; dirty: boolean; changes?: string };
   model: ModelClient;
   tools: ToolClient;
   gate: Gate;
@@ -569,6 +571,7 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
         skill: skill.name,
         configHash: `sha256:${sha256(JSON.stringify(config))}`,
         ...(deps.versions ? { versions: deps.versions } : {}),
+        ...(deps.project ? { project: deps.project } : {}),
       },
       clock.now(),
     );

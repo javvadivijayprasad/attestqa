@@ -43,6 +43,7 @@ src/
     approvers.ts      TerminalApprover, FileApprover
     denials.ts        authorizationFailure(), operationKey() — terminal failures
     clock.ts          Clock, SteppingClock
+    project-version.ts  the project under test as a run found it: git commit, tree, changed files
   governance/
     policy.ts         Gate, TableGate, ScopedGate — the resolution order below
     scrub.ts          secret redaction — to the model and to stderr, never to ledger
@@ -103,7 +104,7 @@ or whose `runId` changes mid-file.
 
 | kind                 | when                                    | payload                                                                        |
 | -------------------- | --------------------------------------- | ------------------------------------------------------------------------------ |
-| `request`            | once, first                             | `{ text, skill, configHash }`                                                  |
+| `request`            | once, first                             | `{ text, skill, configHash, versions?, project? }`                             |
 | `plan`               | once, after the model's opening call    | `{ steps: string[] }`                                                          |
 | `context`            | once per cycle                          | `{ sections: [{name, sha256, tokens, dropped?}], totalTokens, droppedItems? }` |
 | `inference`          | once per proposed call, or once on stop | `{ model, promptVersion, toolName, args, usage, note? }`                       |
@@ -381,6 +382,18 @@ version, the attestqa version, the build time, the runs read, a count per kind a
 is a cache: the same ledgers rebuild it byte for byte, and it holds no time of its own. New in
 2.7.0 and additive; nothing in a run reads it in this change. `aqa memory` exits 0, or 1 with the
 reason.
+
+The `request` event's optional fields. `versions` names what made the run: `attestqa`, its
+`commit`, and `bdd2pw` when it is installed. `project` (2.7.0, additive) names what the run was
+made on, read from git in `--workspace` before the first model turn: `commit`; `tree`, the
+workspace folder's own tree in that commit, so a commit elsewhere in a larger repository does not
+change it; `dirty`, whether files of the workspace differ from the commit or are not in it; and
+`changes`, a sha256 over the path and content of each such file, present only when `dirty`. Run
+output (`.aqa`, the `--ledger` folder, `.aqa-report`, `.aqa-profile`, `test-results`,
+`playwright-report`, `node_modules`) is left out. git is only read (`--no-optional-locks`), no
+file content is recorded, and a workspace outside a git repository gets no `project` field. With
+more than 2,000 differing files `changes` is left out. Nothing in a run reads the field;
+`aqa memory rebuild` does.
 
 | exit | status    | meaning                                                 |
 | ---- | --------- | ------------------------------------------------------- |

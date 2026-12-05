@@ -11,7 +11,9 @@
  * ── What confirms a fact ──
  * Never the agent's own words. Each kind states what did:
  *
- *   flaky-test      two results of the suite, with nothing changed in between
+ *   flaky-test      two results of the suite, with nothing changed in between:
+ *                   inside one run, or in two runs that started from the same
+ *                   version of the project
  *   story-tests     a green suite run, and the feature file as the run saw it
  *   repair-worked   the repaired test passing in the next suite run — and, when
  *                   repairs wait for a person (`agent.approve_repairs`), the
@@ -26,11 +28,12 @@
 
 import { fileTextFromEvents, scenarioStoryTags } from "../design/test-design.js";
 import { deniedRepairs, isRepairEdit, repairEvidence } from "../heal/repair-approval.js";
+import { projectState } from "../runtime/project-version.js";
 import type { AnyRunEvent } from "../types.js";
 import { asArray, asRecord, completedCalls, type CallRecord } from "../verify/evidence.js";
 
 /** Raised when a rule below changes what a fact means; recorded in the manifest. */
-export const FACTS_VERSION = 1;
+export const FACTS_VERSION = 2;
 
 export type FactKind = "flaky-test" | "story-tests" | "repair-worked" | "repair-denied";
 
@@ -43,7 +46,11 @@ export const FACT_KINDS: readonly FactKind[] = [
 
 /** What stood behind the fact. There is no value for "the agent said so". */
 export type Confirmation =
-  "suite-results" | "suite-green" | "suite-green-and-reviewer-approved" | "reviewer-denied";
+  | "suite-results"
+  | "suite-results-across-runs"
+  | "suite-green"
+  | "suite-green-and-reviewer-approved"
+  | "reviewer-denied";
 
 export interface Fact {
   /** `<kind>:<what it is about>`. One fact per key. */
@@ -152,7 +159,7 @@ class Facts {
   add(
     kind: FactKind,
     about: string,
-    runId: string,
+    runId: string | readonly string[],
     refs: string[],
     confirmedBy: Confirmation,
     value: (earlier: Record<string, unknown> | undefined) => Record<string, unknown>,
@@ -161,8 +168,15 @@ class Facts {
     const had = this.byKey.get(key);
     const learnedFrom = [...(had?.learnedFrom ?? [])];
     for (const r of refs) if (!learnedFrom.includes(r)) learnedFrom.push(r);
-    const runs = had?.runs.includes(runId) ? had.runs : [...(had?.runs ?? []), runId];
+    const runs = [...(had?.runs ?? [])];
+    for (const r of typeof runId === "string" ? [runId] : runId)
+      if (!runs.includes(r)) runs.push(r);
+    runs.sort();
     this.byKey.set(key, { key, kind, value: value(had?.value), confirmedBy, learnedFrom, runs });
+  }
+
+  get(kind: FactKind, about: string): Fact | undefined {
+    return this.byKey.get(`${kind}:${about}`);
   }
 
   sorted(): Fact[] {
@@ -177,9 +191,9 @@ class Facts {
  * agent, with nothing changed in between.
  *
  * Why within one run: the ledger records every file the agent wrote, so "the
- * test and the pages were the same" is a fact here. Across runs it is not —
- * until a run records the version of the project it ran against, two runs a
- * day apart may have met different code.
+ * test and the pages were the same" is a fact here. Across runs it is one only
+ * when both runs recorded the version of the project they started from
+ * (`flakyAcrossRuns`, below).
  */
 function flakyTests(run: RunLedger, calls: CallRecord[], obs: number[], out: Facts): void {
   let last: SuiteRun | undefined;
@@ -197,9 +211,7 @@ function flakyTests(run: RunLedger, calls: CallRecord[], obs: number[], out: Fac
         const was = before.status.get(key);
         const flipped =
           (was === "passed" && status === "failed") || (was === "failed" && status === "passed");
-        if (!flipped) continue;
-        const failing = status === "failed" ? now : before;
-        if (failing.passed === 0 || NOT_REACHABLE.test(failing.messages.get(key) ?? "")) continue;
+        if (!flipped || notTheTest(status === "failed" ? now : before, key)) continue;
         const [file = "", ...rest] = key.split("::");
         out.add(
           "flaky-test",
@@ -218,6 +230,85 @@ function flakyTests(run: RunLedger, calls: CallRecord[], obs: number[], out: Fac
     last = now;
     changed = false;
   });
+}
+
+/** A failure that says nothing about the test: nothing passed at all, or the application was not there. */
+function notTheTest(failing: SuiteRun, key: string): boolean {
+  return failing.passed === 0 || NOT_REACHABLE.test(failing.messages.get(key) ?? "");
+}
+
+/** The suite's results in a run while the project was still as the run found it. */
+interface Untouched {
+  runId: string;
+  /** The project's state and the run's configuration: what two runs must share. */
+  state: string;
+  first: SuiteRun;
+  last: SuiteRun;
+}
+
+function untouched(run: RunLedger, calls: CallRecord[], obs: number[]): Untouched | undefined {
+  const request = run.events.find((e) => e.kind === "request");
+  const p = asRecord(request?.payload as unknown);
+  const project = projectState(p?.["project"]);
+  if (!project || typeof p?.["configHash"] !== "string") return undefined;
+  let first: SuiteRun | undefined;
+  let last: SuiteRun | undefined;
+  for (let i = 0; i < calls.length; i++) {
+    const c = calls[i] as CallRecord;
+    if (c.toolName === "pw.run_tests") {
+      const suite = suiteRun(c, obs[i] ?? c.eventId);
+      if (!suite) continue;
+      first ??= suite;
+      last = suite;
+    } else if (c.ok && !changesNothing(c)) break;
+  }
+  return first && last
+    ? { runId: run.runId, state: `${project} ${p["configHash"]}`, first, last }
+    : undefined;
+}
+
+/**
+ * A test whose result changed from one run to the next, when both runs started
+ * from the same version of the project and the same configuration, and neither
+ * result came after the run had changed anything.
+ *
+ * "The same version" is the workspace's tree in the commit (the commit itself
+ * when the tree is not known) and the hash of the uncommitted files the run
+ * recorded when it started (`runtime/project-version.ts`). A run recorded
+ * before 2.7.0 has neither, and is never compared. What is not known is the
+ * application: it may have been deployed anew between the two runs. So this
+ * is its own, weaker, confirmation, and a fact one run already showed by
+ * itself keeps the stronger one.
+ */
+function flakyAcrossRuns(runs: readonly Untouched[], out: Facts): void {
+  const latest = new Map<string, Untouched>();
+  for (const now of runs) {
+    const before = latest.get(now.state);
+    latest.set(now.state, now);
+    if (!before) continue;
+    for (const [key, status] of now.first.status) {
+      const was = before.last.status.get(key);
+      const flipped =
+        (was === "passed" && status === "failed") || (was === "failed" && status === "passed");
+      if (!flipped) continue;
+      if (notTheTest(status === "failed" ? now.first : before.last, key)) continue;
+      const [file = "", ...rest] = key.split("::");
+      const within = out.get("flaky-test", key)?.confirmedBy === "suite-results";
+      out.add(
+        "flaky-test",
+        key,
+        [before.runId, now.runId],
+        [ref(before.runId, before.last.at), ref(now.runId, now.first.at)],
+        within ? "suite-results" : "suite-results-across-runs",
+        (earlier) => ({
+          file,
+          test: rest.join("::"),
+          flips: (typeof earlier?.["flips"] === "number" ? earlier["flips"] : 0) + 1,
+          acrossRuns: (typeof earlier?.["acrossRuns"] === "number" ? earlier["acrossRuns"] : 0) + 1,
+        }),
+      );
+    }
+  }
 }
 
 // ── story-tests ──
@@ -404,6 +495,7 @@ function repairsDenied(run: RunLedger, out: Facts): void {
 export function projectFacts(ledgers: readonly RunLedger[]): Fact[] {
   const out = new Facts();
   const runs = [...ledgers].sort((a, b) => (a.runId < b.runId ? -1 : a.runId > b.runId ? 1 : 0));
+  const comparable: Untouched[] = [];
   for (const run of runs) {
     const calls = completedCalls(run.events);
     const obs = observationIds(run.events);
@@ -411,6 +503,10 @@ export function projectFacts(ledgers: readonly RunLedger[]): Fact[] {
     storyTests(run, calls, obs, out);
     repairsThatWorked(run, calls, obs, out);
     repairsDenied(run, out);
+    const u = untouched(run, calls, obs);
+    if (u) comparable.push(u);
   }
+  // After every run's own facts, so that what one run showed is known first.
+  flakyAcrossRuns(comparable, out);
   return out.sorted();
 }

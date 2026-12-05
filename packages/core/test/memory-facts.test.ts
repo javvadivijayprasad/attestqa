@@ -21,14 +21,14 @@ type Step =
   | { answer: string; decision: "approved" | "denied" | "timeout"; reason?: string };
 
 /** A ledger from a list of steps: a call and its observation for each tool step. */
-function ledger(runId: string, steps: Step[]): RunLedger {
+function ledger(runId: string, steps: Step[], request: Record<string, unknown> = {}): RunLedger {
   const events: unknown[] = [];
   const base = { tool: "attestqa", runId, timestamp: 1 };
   const push = (kind: string, payload: unknown): number => {
     events.push({ ...base, eventId: events.length + 1, kind, payload });
     return events.length;
   };
-  push("request", { text: "Write tests for AB#7", skill: "story-to-tests" });
+  push("request", { text: "Write tests for AB#7", skill: "story-to-tests", ...request });
   for (const s of steps) {
     if ("ask" in s) push("approval_requested", { approvalId: s.ask, summary: "", calls: s.calls });
     else if ("answer" in s)
@@ -160,6 +160,120 @@ const readFeature: Step = {
   args: { path: FEATURE },
   result: { path: FEATURE, lines: 14, content: FEATURE_TEXT },
 };
+
+/**
+ * From 2.7.0 a run records the version of the project it started from, so two
+ * runs can be said to have met the same tests.
+ */
+describe("a flaky test, across two runs", () => {
+  const clean = { configHash: "sha256:c1", project: { commit: "a".repeat(40), dirty: false } };
+  const edited = {
+    configHash: "sha256:c1",
+    project: { commit: "a".repeat(40), dirty: true, changes: "sha256:d1" },
+  };
+  const KEY = `flaky-test:${SPEC}::${A}`;
+
+  it("is a test whose result changed between two runs that started from the same project version", () => {
+    const facts = projectFacts([
+      ledger("20261205T000002Z-b", [suite([A])], clean),
+      ledger("20261205T000001Z-a", [suite([])], clean),
+    ]);
+    expect(facts).toHaveLength(1);
+    expect(facts[0]).toMatchObject({
+      key: KEY,
+      confirmedBy: "suite-results-across-runs",
+      value: { file: SPEC, test: A, flips: 1, acrossRuns: 1 },
+      learnedFrom: ["ledger://20261205T000001Z-a/3", "ledger://20261205T000002Z-b/3"],
+      runs: ["20261205T000001Z-a", "20261205T000002Z-b"],
+    });
+  });
+
+  it("holds for uncommitted files too, when both runs found the same ones", () => {
+    const facts = projectFacts([
+      ledger("r1", [suite([])], edited),
+      ledger("r2", [suite([A])], edited),
+    ]);
+    expect(keys(facts)).toEqual([KEY]);
+  });
+
+  it("is not claimed when the two runs started from different versions", () => {
+    const other = { ...clean, project: { commit: "b".repeat(40), dirty: false } };
+    const otherFiles = { ...edited, project: { ...edited.project, changes: "sha256:d2" } };
+    expect(
+      projectFacts([ledger("r1", [suite([])], clean), ledger("r2", [suite([A])], other)]),
+    ).toEqual([]);
+    expect(
+      projectFacts([ledger("r1", [suite([])], clean), ledger("r2", [suite([A])], edited)]),
+    ).toEqual([]);
+    expect(
+      projectFacts([ledger("r1", [suite([])], edited), ledger("r2", [suite([A])], otherFiles)]),
+    ).toEqual([]);
+  });
+
+  it("is not claimed when the version is not known: an older ledger, or changed files that were not hashed", () => {
+    const unknown = { configHash: "sha256:c1", project: { commit: "a".repeat(40), dirty: true } };
+    expect(projectFacts([ledger("r1", [suite([])]), ledger("r2", [suite([A])])])).toEqual([]);
+    expect(
+      projectFacts([ledger("r1", [suite([])], unknown), ledger("r2", [suite([A])], unknown)]),
+    ).toEqual([]);
+  });
+
+  it("is not claimed when the configuration differs", () => {
+    const facts = projectFacts([
+      ledger("r1", [suite([])], clean),
+      ledger("r2", [suite([A])], { ...clean, configHash: "sha256:c2" }),
+    ]);
+    expect(facts).toEqual([]);
+  });
+
+  it("uses only results from before a run changed anything", () => {
+    const edit: Step = {
+      tool: "fs.replace_in_file",
+      args: { path: `tests/${SPEC}`, old: "a", new: "b" },
+    };
+    // The second run edited the spec before its first suite run.
+    expect(
+      projectFacts([ledger("r1", [suite([])], clean), ledger("r2", [edit, suite([A])], clean)]),
+    ).toEqual([]);
+    // The first run's last result came after its own edit: it says nothing about the version it started from.
+    const facts = projectFacts([
+      ledger("r1", [suite([]), edit, suite([A])], clean),
+      ledger("r2", [suite([])], clean),
+    ]);
+    expect(facts).toEqual([]);
+  });
+
+  it("is not claimed when the application could not be reached in the failing run", () => {
+    const down = "Error: page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:3003/";
+    expect(
+      projectFacts([ledger("r1", [suite([])], clean), ledger("r2", [suite([A], down)], clean)]),
+    ).toEqual([]);
+  });
+
+  it("compares a run's first result with the last one of the run before", () => {
+    // r1 saw the change itself and ended on a failure; r2 failing too is no further change.
+    const facts = projectFacts([
+      ledger("r1", [suite([]), suite([A])], clean),
+      ledger("r2", [suite([A])], clean),
+    ]);
+    expect(facts).toHaveLength(1);
+    expect(facts[0]).toMatchObject({ confirmedBy: "suite-results", runs: ["r1"] });
+    expect(facts[0]?.value).toEqual({ file: SPEC, test: A, flips: 1 });
+  });
+
+  it("keeps the stronger confirmation when one run already showed the test flaky", () => {
+    const facts = projectFacts([
+      ledger("r1", [suite([]), suite([A])], clean),
+      ledger("r2", [suite([])], clean),
+    ]);
+    expect(facts).toHaveLength(1);
+    expect(facts[0]).toMatchObject({
+      confirmedBy: "suite-results",
+      value: { flips: 2, acrossRuns: 1 },
+      runs: ["r1", "r2"],
+    });
+  });
+});
 
 describe("the tests of a story", () => {
   it("are the story's scenarios that have a passing test in a green final suite run", () => {

@@ -31,6 +31,7 @@ import { resolveModelPlugins } from "./runtime/plugins.js";
 import type { TokenSource } from "./runtime/token.js";
 import { Ledger, newRunId, APPROVALS_DIR } from "./ledger/ledger.js";
 import { runLoop } from "./runtime/loop.js";
+import { describeProject, projectVersion } from "./runtime/project-version.js";
 import { buildModel, describeModel, credentialVarFor } from "./runtime/provider.js";
 import { TerminalApprover, FileApprover } from "./runtime/approvers.js";
 import { storyToTestsSkill } from "./skills/story-to-tests.js";
@@ -984,6 +985,10 @@ async function live(
           "but no plan or suite (this account has no Test Plans access level)\n",
       );
     io.err(`aqa: ledger ${ledger.dir}\n`);
+    const project = projectVersion(workspace, {
+      exclude: [resolve(flag(args, "--ledger") ?? ".aqa")],
+    });
+    if (project) io.err(`aqa: project at ${describeProject(project)}\n`);
 
     // A live line per interesting event.
     //
@@ -1004,6 +1009,7 @@ async function live(
         commit: COMMIT,
         ...(ownBdd2pw()?.version ? { bdd2pw: ownBdd2pw()?.version as string } : {}),
       },
+      ...(project ? { project } : {}),
       model,
       tools,
       gate: new ScopedGate(config.policy, config.scope, { sandbox: env.sandbox }),
