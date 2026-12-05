@@ -57,6 +57,9 @@ src/
     passages.ts       a document cut into passages; the passage id
     bm25.ts           keyword ranking (BM25), tokeniser, query stop words
     build.ts          aqa index: collect, write, read back, staleness
+  memory/
+    facts.ts          the facts the run ledgers support, and what confirms each
+    store.ts          aqa memory: rebuild, list, why; the facts file and its manifest
   report/
     coverage.ts       aqa coverage; qa-record.ts the tracker's QA record
     eval.ts           aqa eval: arms, per-story comparison, the bars, eval.json
@@ -370,6 +373,14 @@ aqa run "<request>" --config <file> [--ledger .aqa] [--workspace .] [--env .env]
 `manifest.json` (file hashes, chunker version, build time, the attestqa version, and a hash of
 the other two files — an index whose files do not match its manifest is refused). It exits 0, or
 1 with the reason. The exit codes below are those of `aqa run`.
+
+`aqa memory rebuild` writes `<ledger>/memory/`: `facts.jsonl` (one fact per line, in key order:
+`key`, `kind`, `value`, `confirmedBy`, `learnedFrom`, `runs`) and `manifest.json` (the facts
+version, the attestqa version, the build time, the runs read, a count per kind and a hash of
+`facts.jsonl`). `learnedFrom` holds references of the form `ledger://<runId>/<eventId>`. The file
+is a cache: the same ledgers rebuild it byte for byte, and it holds no time of its own. New in
+2.7.0 and additive; nothing in a run reads it in this change. `aqa memory` exits 0, or 1 with the
+reason.
 
 | exit | status    | meaning                                                 |
 | ---- | --------- | ------------------------------------------------------- |

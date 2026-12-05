@@ -475,6 +475,35 @@ any decision that would change and whether the run's end point leaves a way forw
 upgrading attestqa, and when a run ended `blocked` and you want to know whether an upgrade fixes it.
 Exit 2 means a rule deadlock was found.
 
+### Memory — what have earlier runs observed?
+
+```bash
+aqa memory rebuild --ledger .aqa
+aqa memory list --ledger .aqa
+aqa memory why "<key>" --ledger .aqa
+```
+
+`aqa memory rebuild` reads every run under the ledger folder and writes the facts those runs
+support to `<ledger>/memory/facts.jsonl`. It calls no model and reads nothing but the ledgers, so
+the file can be deleted and built again, and the same runs always give the same file.
+
+| Fact | What it says | What confirmed it |
+| --- | --- | --- |
+| `flaky-test` | A test's result changed between two runs of the suite inside one run of the agent, with no file written, no scaffold, no browser action and no command in between | The suite's two results |
+| `story-tests` | The tests a story had the last time the suite was green: its `@story` scenarios that had a passing test of the same name | The suite's result and the feature file as the run saw it |
+| `repair-worked` | A locator was repaired to a candidate read from the page, and the test passed in the next suite run | The suite's result; and a person's approval when repairs wait for one (`agent.approve_repairs`) |
+| `repair-denied` | A person denied a locator repair, with their reason | The denial |
+
+Nothing the agent wrote or said is a fact. `aqa memory list` prints each fact under its key
+(`--kind flaky-test` narrows it); `aqa memory why` prints one fact, what confirmed it and each
+ledger event it was learned from, so any fact can be checked with `aqa replay`.
+
+What it does not do yet: no run reads these facts (that is the next change), and a flaky test is
+only recognised inside one run, because a run does not yet record which version of your project it
+ran against. A test that failed because the application could not be reached is not counted as
+flaky. A Scenario Outline's tests are not listed under `story-tests`, because their names carry
+the example values.
+
 ### Eval — does the document search help, and is it right?
 
 ```bash

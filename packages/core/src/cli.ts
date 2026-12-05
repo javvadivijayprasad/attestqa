@@ -52,6 +52,8 @@ import { SynthdataTools } from "./mcp/adapters/synthdata.js";
 import { DocsTools } from "./mcp/adapters/docs.js";
 import { generateSeed, renderSeed } from "./seed/seed.js";
 import { buildIndex, readIndex, renderIndex } from "./knowledge/build.js";
+import { FACT_KINDS } from "./memory/facts.js";
+import { readFacts, rebuildMemory, renderList, renderRebuild, renderWhy } from "./memory/store.js";
 import { barsMissed, evaluate, readRun, renderEval, runFolders } from "./report/eval.js";
 import { GoldError, parseGold } from "./report/eval-gold.js";
 import { renderEvalHtml } from "./report/eval-html.js";
@@ -172,6 +174,18 @@ Usage:
       by itself, so what a run was told always has a record. Run reports, failure
       snapshots, credential files and node_modules are never indexed.
 
+  aqa memory rebuild [--ledger .aqa]
+  aqa memory list [--kind <kind>] [--ledger .aqa]
+  aqa memory why <key> [--ledger .aqa]
+      What earlier runs observed, rebuilt from their ledgers and from nothing else:
+      a test whose result changed with nothing changed in between (flaky-test), the
+      tests each story had when the suite was last green (story-tests), a locator
+      repair after which the test passed (repair-worked), and a repair a person
+      denied (repair-denied). rebuild writes <ledger>/memory/facts.jsonl; the same
+      ledgers always give the same file. list prints each fact with its key; why
+      prints one fact, what confirmed it and the ledger events it was learned from.
+      No model is called. No run reads these facts yet.
+
   aqa eval [<runs>...] --gold <gold.json> [--on <runs>] [--off <runs>] [--ledger .aqa]
            [--prices <prices.json>] [--out eval.json] [--html eval.html] [--skip-retrieval]
       Score recorded runs, and the document search, against a gold file — offline: no
@@ -234,6 +248,7 @@ export async function main(argv: string[], io: CliIo = stdio()): Promise<number>
     if (cmd === "seed") return await seed(rest, io);
     if (cmd === "index") return await index(rest, io);
     if (cmd === "eval") return await evalCommand(rest, io);
+    if (cmd === "memory") return memory(rest, io);
     if (cmd === "run") return await run(rest, io);
     io.err(`Unknown command: ${cmd}\n\n${USAGE}`);
     return 1;
@@ -1485,6 +1500,53 @@ export async function index(args: string[], io: CliIo): Promise<number> {
   }
   io.out(renderIndex(result));
   return 0;
+}
+
+/**
+ * `aqa memory`: the facts earlier runs support, rebuilt from their ledgers. See
+ * USAGE and memory/facts.ts. Offline: it reads ledgers and writes one folder.
+ */
+export function memory(args: string[], io: CliIo): number {
+  const [action, ...rest] = args;
+  const ledgerRoot = resolve(flag(rest, "--ledger") ?? ".aqa");
+  if (action === "rebuild") {
+    if (!existsSync(join(ledgerRoot, "runs"))) {
+      io.err(`aqa memory: no runs under ${ledgerRoot}\n`);
+      return 1;
+    }
+    io.out(renderRebuild(rebuildMemory({ ledgerRoot, version: packageVersion() })));
+    return 0;
+  }
+  if (action === "list" || action === "why") {
+    const read = readFacts(ledgerRoot);
+    if (!read.ok) {
+      io.err(`aqa memory: ${read.message}\n`);
+      return 1;
+    }
+    if (action === "list") {
+      const kind = flag(rest, "--kind");
+      if (kind !== undefined && !(FACT_KINDS as readonly string[]).includes(kind)) {
+        io.err(`aqa memory: --kind is one of ${FACT_KINDS.join(", ")}\n`);
+        return 1;
+      }
+      io.out(renderList(read.facts, kind));
+      return 0;
+    }
+    const key = positional(rest)[0];
+    if (!key) {
+      io.err("aqa memory why: give the key of a fact; aqa memory list prints them\n");
+      return 1;
+    }
+    const fact = read.facts.find((f) => f.key === key);
+    if (!fact) {
+      io.err(`aqa memory: no fact with the key ${key}; aqa memory list prints them\n`);
+      return 1;
+    }
+    io.out(renderWhy(fact, ledgerRoot));
+    return 0;
+  }
+  io.err("aqa memory: use rebuild, list or why\n");
+  return 1;
 }
 
 /** Flags of `aqa eval` that take a value, so what follows one is not read as a run folder. */
