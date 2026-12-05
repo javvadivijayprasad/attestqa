@@ -91,18 +91,31 @@ const HEAL_TOOLS = [
 ];
 
 /**
+ * Tools the healer also has in a run that offers them, and not otherwise, so
+ * the role recorded in the ledger of a run without them is what it always was.
+ * `memory.recall` (2.7.0): a repair of this locator a person denied, a repair
+ * that worked.
+ */
+const HEAL_TOOLS_WHEN_OFFERED = ["memory.recall"];
+
+/**
  * Which role the run is in, from what it has observed.
  *
  * `heal` starts when a run has a failure that is a locator failure — or one
  * whose test recovers from its own break, which is the same problem wearing an
  * assertion's clothes — and ends when neither is true any more.
  */
-export function roleFor(events: AnyRunEvent[], storyId?: TrackerId): Role {
+export function roleFor(
+  events: AnyRunEvent[],
+  storyId?: TrackerId,
+  /** The tools this run offers, as `server.name`. */
+  offered?: ReadonlySet<string>,
+): Role {
   const healable = healableFailure(events, storyId);
   if (healable)
     return {
       name: "heal",
-      tools: [...HEAL_TOOLS],
+      tools: [...HEAL_TOOLS, ...HEAL_TOOLS_WHEN_OFFERED.filter((t) => offered?.has(t))],
       instructions: HEAL_INSTRUCTIONS,
       because: `"${healable.title}" failed on ${
         healable.why === "locator"

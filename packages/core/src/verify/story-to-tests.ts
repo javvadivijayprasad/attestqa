@@ -193,6 +193,12 @@ export interface StoryToTestsOptions {
    */
   docsOffered?: boolean;
   /**
+   * `memory.recall` is among the tools this run offers (`--servers` names
+   * memory). The text about asking what earlier runs observed is in the prompt
+   * only then.
+   */
+  memoryOffered?: boolean;
+  /**
    * The ids of the passages in the project's document index as it is now, or
    * undefined when there is no index. Read when an earlier run's design is
    * about to be reused: a design that cites a passage no longer there is
@@ -237,6 +243,7 @@ export class StoryToTestsVerifier implements Verifier {
     | "fresh"
     | "examplesOffered"
     | "docsOffered"
+    | "memoryOffered"
     | "knowledgePassages"
   > &
     Pick<
@@ -250,6 +257,7 @@ export class StoryToTestsVerifier implements Verifier {
       | "fresh"
       | "examplesOffered"
       | "docsOffered"
+      | "memoryOffered"
       | "knowledgePassages"
     >;
 
