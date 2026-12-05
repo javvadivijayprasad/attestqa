@@ -71,6 +71,13 @@ export interface RequestPayload {
   configHash: string;
   /** The engine and generator versions that produced the run (attestqa, bdd2pw). */
   versions?: Record<string, string>;
+  /**
+   * The project under test as the run found it (2.7.0): its git commit, the
+   * workspace's own tree in that commit, whether the workspace differs from it,
+   * and a hash of the files that differ. Absent when the workspace is not in a
+   * git repository.
+   */
+  project?: { commit: string; tree?: string; dirty: boolean; changes?: string };
 }
 
 export interface PlanPayload {

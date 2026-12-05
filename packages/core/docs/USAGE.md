@@ -489,7 +489,7 @@ the file can be deleted and built again, and the same runs always give the same 
 
 | Fact | What it says | What confirmed it |
 | --- | --- | --- |
-| `flaky-test` | A test's result changed between two runs of the suite inside one run of the agent, with no file written, no scaffold, no browser action and no command in between | The suite's two results |
+| `flaky-test` | A test's result changed between two runs of the suite with nothing changed in between: inside one run of the agent (no file written, no scaffold, no browser action, no command), or from one run to the next when both started from the same version of your project | The suite's two results. `aqa memory why` says which of the two cases it was |
 | `story-tests` | The tests a story had the last time the suite was green: its `@story` scenarios that had a passing test of the same name | The suite's result and the feature file as the run saw it |
 | `repair-worked` | A locator was repaired to a candidate read from the page, and the test passed in the next suite run | The suite's result; and a person's approval when repairs wait for one (`agent.approve_repairs`) |
 | `repair-denied` | A person denied a locator repair, with their reason | The denial |
@@ -498,11 +498,19 @@ Nothing the agent wrote or said is a fact. `aqa memory list` prints each fact un
 (`--kind flaky-test` narrows it); `aqa memory why` prints one fact, what confirmed it and each
 ledger event it was learned from, so any fact can be checked with `aqa replay`.
 
-What it does not do yet: no run reads these facts (that is the next change), and a flaky test is
-only recognised inside one run, because a run does not yet record which version of your project it
-ran against. A test that failed because the application could not be reached is not counted as
-flaky. A Scenario Outline's tests are not listed under `story-tests`, because their names carry
-the example values.
+**Flaky across runs.** From 2.7.0 a run records the version of your project it started from: the
+git commit, and a hash of the files in the workspace that differ from it (the run prints
+`aqa: project at <commit>`). Two runs are compared only when that version and the configuration are
+the same in both, and only on results from before either run changed anything. So a test you or
+the agent edited between two runs is never called flaky for giving a different result. Three
+limits: runs recorded before 2.7.0 are not compared, because they did not record the version; a
+workspace that is not in a git repository records none; and the version of the application the
+tests run against is not known, so a new deployment between two runs can look like a flaky test.
+`aqa memory why` marks these facts as confirmed across runs for that reason.
+
+What it does not do yet: no run reads these facts (that is the next change). A test that failed
+because the application could not be reached is not counted as flaky. A Scenario Outline's tests
+are not listed under `story-tests`, because their names carry the example values.
 
 ### Eval — does the document search help, and is it right?
 
