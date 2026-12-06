@@ -21,7 +21,7 @@ import {
 } from "../src/skills/story-to-tests.js";
 
 /**
- * 2.7.0, third slice: a run can ask what earlier runs observed.
+ * 3.0.0, third slice: a run can ask what earlier runs observed.
  *
  * `memory.recall` is read-only, off unless `--servers` names it, and recorded
  * in the ledger like any call. The situations are the ones the recorded runs

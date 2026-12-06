@@ -68,48 +68,70 @@ From a user story in **Jira or Azure DevOps** to governed Playwright tests.
   found by testing it: the healer ranks the controls of the whole page, and a locator inside an
   assertion line can be repaired while a design is being completed.
 
-### Planned — one feature per minor, on the 15th of the month
+### Next — 3.0.0, one release for five planned ones
 
-A release ships whatever is finished and tested; unfinished work slips to the next month and the
-date does not move. The near-term sequence below is committed; the technical plan for each is in
-`research/decisions/` and the release memo. Dates past the next release are a plan, not a promise.
+Decided by the maintainer on 5 Dec 2026 (`research/decisions/ADR-009-one-release-3-0-0.md`): what
+the plan of 12 Nov had as 2.7.0 to 2.11.0 ships as one release, **3.0.0**. API testing and the
+stages after it move up one major each. Everything in the table is built on the release branch,
+and each new setting is off by default: a project that sets none of them runs as it did on 2.6.0.
 
-| Release | Target | Feature |
+| In 3.0.0 | What it is | Planned as |
 | --- | --- | --- |
-| **v2.7.0** | 15 May 2027 | **Memory across runs** — facts rebuilt from past run ledgers (a flaky test, which tests belong to a story, a repair that worked) and read through one governed, read-only tool; the model cannot write a fact. Uses the vector search plug-in when installed. Off by default. |
-| **v2.8.0** | 15 Jun 2027 | **Local web UI** — `aqa serve` runs the engine behind a browser on `127.0.0.1`; nothing leaves the machine. Parity with the VS Code extension, plus the dashboard and memory pages and a choice of the kinds of test for a run. Two new kinds: **responsive layout** and **cross-browser**. A signed Windows app wraps it later. |
-| **v2.9.0** | 15 Jul 2027 | **Budget reservation** — guarantee the healer a minimum budget slice so a stuck earlier phase cannot starve it. Opt-in. Settings become editable from the web UI (never secrets). |
-| **v2.10.0** | 15 Aug 2027 | **The agent split** — execute, author, implement and defect each become their own agent with their own tools and instructions, as heal already is; the replay corpus is unchanged. |
-| **v2.11.0** | 15 Sep 2027 | **Visual check** — a page compared with a screenshot a person approved. |
-| **v2.12.0** | 15 Oct 2027 | **Performance smoke** — a page must load and respond within a time stated by the story or a document. |
-| **v2.13.0** | 15 Nov 2027 | **Guided exploration and requirements review** — the agent proposes test ideas from exploring the app, and reviews a story for gaps before a test is designed. Web testing complete. |
+| **Memory across runs** | Facts rebuilt from past run ledgers (a flaky test, which tests belong to a story, a repair that worked, a repair a person denied), shown by `aqa memory` and read by a run through one governed, read-only tool; the model cannot write a fact. | 2.7.0 |
+| **Local web page** | `aqa serve` runs attestqa behind a browser on `127.0.0.1`; nothing leaves the machine. Seven screens: new run, run and approval, runs, coverage, evaluation, memory, settings. A run started there is an ordinary `aqa run`. | 2.8.0 |
+| **Responsive and cross-browser tests** | Two kinds of test a project can ask for: the story's page at the widths that matter, and the same test in each browser the project runs, reported per browser. | 2.8.0 |
+| **Budget reservation** | Steps and tokens kept for the repair stage, so a stage that gets stuck cannot leave a broken locator without a turn. | 2.9.0 |
+| **Settings in the web page** | The kinds of test, the budget and the approvals edited in the browser, shown as a change to the config file before it is saved. Never keys or passwords. | 2.9.0 |
+| **The agent split** | With `agent.agents: split`, author, implement, execute and defect agents each have their own tools and steps, as the repair agent already has; a budget and a model per agent. | 2.10.0 |
+| **Visual check** | A page compared with an image a person approved. No run creates or changes an approved image by itself. | 2.11.0 |
 
-**Vector search** is a separately versioned plug-in, built between 2.6.0 and 2.7.0 and loaded
-from 2.7.0. It needs no vector database: a project's documents are small enough to search exactly.
+Planned for those releases and **not in 3.0.0**:
+
+- **Vector search in the engine.** The embedder plug-in (`@attestqa/embedder-bedrock`) was built on
+  4 Dec 2026, but no engine version loads an embedder yet. So 3.0.0 has no lookup of similar past
+  failures and no combined keyword-and-vector document search; memory answers by test, locator and
+  story, from the ledgers. The plug-in stays unpublished until an engine version uses it.
+- **The memory evaluation**: the same stories run with memory off and on, to show whether steps,
+  cost and wrong bug reports go down. It needs paid runs and has not been done.
+- **A paid run of the new parts.** The kinds, the visual check and the agent split are tested by
+  unit tests, by replaying recorded runs and through the real CLI and Playwright with a scripted
+  model. A model designing tests of the new kinds, or working under the split, has not been run.
+
+### After 3.0.0 — still web testing
+
+| Release | Feature | Planned as |
+| --- | --- | --- |
+| v3.1.0 | **Performance smoke** — a page must load and respond within a time stated by the story or a document. | 2.12.0 |
+| v3.2.0 | **Guided exploration and requirements review** — the agent proposes test ideas from exploring the app, and reviews a story for gaps before a test is designed. Web testing complete. | 2.13.0 |
+
+The decision of 5 Dec named 2.7.0 to 2.11.0 and "API and later"; it did not place these two. The
+numbers above are a proposal, to be confirmed.
 
 Migrating an existing Selenium suite is a separate standalone tool, **sel2pw**
 (`npx @vijaypjavvadi/sel2pw convert`), not a subcommand of attestqa: convert with it, then run
 attestqa on your next story — route B adds governed tests beside the converted ones.
 
-The order above was set on 12 Nov 2026; the reasons and the design for 2.4.0 are in
+The order of the features was set on 12 Nov 2026; the reasons and the design for 2.4.0 are in
 `research/decisions/ADR-008-project-document-retrieval.md`.
 
 ---
 
 ## Later stages
 
-| Release | Date | Headline |
-| --- | --- | --- |
-| **v3.0.0** | 15 Dec 2027 | **API testing** |
-| v3.1.0 | 15 Jan 2028 | API exploration; contracts from traffic |
-| **v4.0.0** | 15 Feb 2028 | **Web version of attestqa** (hosting, accounts, multi-user approvals) |
-| v4.1.0 | 15 Mar 2028 | MCP and multi-user approvals |
-| **v5.0.0** | 15 Apr 2028 | **Security testing** |
-| v5.1.0 | 15 May 2028 | Active scanning |
-| **v6.0.0** | 15 Jun 2028 | **ETL testing** — all four kinds of testing |
+Each is one major later than in the plan of 12 Nov. The dates of that plan were tied to the old
+numbers and are not carried over; a date is set when a stage is next.
 
-Dates beyond the next release are a plan, not a promise. Changes to the plan are recorded as
-decision records in `research/decisions/`.
+| Release | Headline | Planned as |
+| --- | --- | --- |
+| **v4.0.0** | **API testing** | 3.0.0 |
+| v4.1.0 | API exploration; contracts from traffic | 3.1.0 |
+| **v5.0.0** | **Web version of attestqa** (hosting, accounts, multi-user approvals) | 4.0.0 |
+| v5.1.0 | MCP and multi-user approvals | 4.1.0 |
+| **v6.0.0** | **Security testing** | 5.0.0 |
+| v6.1.0 | Active scanning | 5.1.0 |
+| **v7.0.0** | **ETL testing** — all four kinds of testing | 6.0.0 |
+
+Changes to the plan are recorded as decision records in `research/decisions/`.
 
 ## Ideas and requests
 

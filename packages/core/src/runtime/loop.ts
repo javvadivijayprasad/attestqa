@@ -21,7 +21,13 @@ import { systemClock } from "./clock.js";
 import type { ContextBuilder } from "./context.js";
 import { OrderedContextBuilder, compactResult, SOURCE_CHARS, STEP_CHARS } from "./context.js";
 import { authorizationFailure, deniedOperationReason, operationKey } from "./denials.js";
-import { roleFor } from "../agents/roles.js";
+import { roleFor, type Role } from "../agents/roles.js";
+import {
+  redoesDeniedSnapshot,
+  shownSnapshots,
+  snapshotNote,
+  SNAPSHOT_TOOL,
+} from "../visual/baselines.js";
 import {
   REPAIR_ASK,
   redoesDeniedRepair,
@@ -63,6 +69,11 @@ export interface LoopDeps {
   workspaceDir: string;
   clock?: Clock;
   context?: ContextBuilder;
+  /**
+   * A model for one agent's turns, by role name (`agent.models`): a cheaper
+   * one for an agent whose work is simple. A role without one uses `model`.
+   */
+  models?: Record<string, ModelClient>;
   /** Deterministic approval ids for fixtures/tests; default is apr-0001, apr-0002, … */
   approvalIdFor?: (n: number) => string;
 }
@@ -120,6 +131,15 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
   const history: HistoryItem[] = [];
   let steps = 0;
   let tokens = 0;
+  // Model turns and tokens by who used them, for `agent.budgets.reserve`: what
+  // is kept for the repair stage is kept from everything else.
+  const usedBy = { heal: { steps: 0, tokens: 0 }, other: { steps: 0, tokens: 0 } };
+  const reserve = config.budgets.reserve;
+  // The same, agent by agent: for a budget per agent (`agent.budgets.stages`)
+  // and for the end of a run with the agent split to say who used what.
+  const usedByAgent: Record<string, { steps: number; tokens: number }> = {};
+  const agentBudgets = config.budgets.stages;
+  let splitSeen = false;
   let approvals = 0;
   let gaps: string[] | undefined;
   /** What the latest triage asked for, so the next one can replace it in `gaps`. */
@@ -229,6 +249,42 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
   }
 
   /**
+   * An approved image for a visual test is a person's decision, whatever the
+   * policy table says about workspace writes: every `pw.approve_snapshots`
+   * waits for one. An image a person declined is not put to them again.
+   */
+  function withSnapshotApproval(
+    call: ProposedCall,
+    v: ReturnType<typeof gate.judge>,
+  ): ReturnType<typeof gate.judge> {
+    if (call.toolName !== SNAPSHOT_TOOL || v.decision === "refuse") return v;
+    // Before anything else, and whatever the policy table already decided: a
+    // project that asks for every workspace write would otherwise be asked for
+    // a declined image again.
+    const declined = redoesDeniedSnapshot(call, ledger.read());
+    if (declined.length > 0)
+      return {
+        ...v,
+        decision: "refuse",
+        reason:
+          `a person declined ${declined.join(", ")} as the approved image in this run. That is final: ` +
+          "leave the test as it is; it stays failing and is reported.",
+      };
+    // What the reviewer is shown is what may be written. The hash of each
+    // waiting picture is fixed on the call here, before anybody is asked, and
+    // recorded with it; the tool writes a picture only if it still has that
+    // hash. Anything the model put there itself is replaced.
+    call.args = { ...call.args, shown: shownSnapshots(call, deps.workspaceDir) };
+    if (v.decision === "ask") return v;
+    return {
+      ...v,
+      decision: "ask",
+      reason:
+        "an approved image is a person's decision: they look at the picture before it becomes the baseline",
+    };
+  }
+
+  /**
    * `agent.approve_repairs`: an edit the healer makes waits for a person —
    * always, or only when the evidence behind it is in doubt
    * (`heal/repair-approval.ts`). Once a reviewer has said no to a repair, the
@@ -278,7 +334,7 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
     // happened to be active when the run ended (20261013T024302Z).
     const tool = byName.get(toolName) ?? skillTools.get(toolName);
     const call = withRuntimeArgs({ toolName, args }, tool);
-    let verdict = withExecutionApproval(call, gate.judge(call, tool));
+    let verdict = withSnapshotApproval(call, withExecutionApproval(call, gate.judge(call, tool)));
     // Covered by an approval the reviewer has already given (see Skill.afterApproved).
     if (verdict.decision === "ask" && opts.coveredBy)
       verdict = {
@@ -550,7 +606,17 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
         /* likewise */
       }
     }
-    ledger.append("end", { status, summary, exitCode: EXIT_CODES[status] }, clock.now());
+    ledger.append(
+      "end",
+      {
+        status,
+        summary,
+        exitCode: EXIT_CODES[status],
+        ...(reserve ? { budget: { reserve, used: usedBy } } : {}),
+        ...(splitSeen || agentBudgets ? { agents: usedByAgent } : {}),
+      },
+      clock.now(),
+    );
     ledger.writeSummary(renderMarkdown(ledger.read()));
     return {
       status,
@@ -761,6 +827,7 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
     }).input;
     const plan = await model.plan(planInput);
     tokens += plan.usage.inputTokens + plan.usage.outputTokens;
+    usedBy.other.tokens += plan.usage.inputTokens + plan.usage.outputTokens;
     ledger.append("plan", { steps: plan.steps }, clock.now());
 
     // ---- cycles ------------------------------------------------------------
@@ -813,11 +880,64 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
       // narrows the tools AND the instructions: the healer is shown five tools
       // and twenty lines, not the whole skill, so the instructions for
       // authoring cannot be read as permission while repairing.
-      const role = roleFor(
+      const repair = roleFor(
         ledger.read(),
         skill.workItem,
         new Set(visibleAfterRoute.map((t) => `${t.server}.${t.name}`)),
       );
+      // A turn that is not a repair's belongs to one of the skill's own agents
+      // when the skill divides its work (the agent split). A repair comes
+      // first, as it always has: a broken locator is the healer's whichever
+      // agent the run would otherwise be.
+      const staged =
+        repair.name === "default" && skill.stage
+          ? skill.stage(ledger.read(), { afterGaps: retriedAfterGaps })
+          : undefined;
+      const role: Role = staged ? (staged as Role) : repair;
+      if (staged) splitSeen = true;
+      // ---- the reserve ----------------------------------------------------
+      // What is kept for the repair stage is not the other stages' to spend:
+      // a stage that got stuck used to take the whole budget, and a locator
+      // that broke afterwards had no turn left. The check sits here because
+      // this is where the turn's role is known. With no reserve set, nothing
+      // below changes what a run does.
+      const spender = role.name === "heal" ? "heal" : "other";
+      if (reserve && spender === "other") {
+        const stepsLeft = config.budgets.steps - reserve.heal.steps;
+        const tokensLeft = config.budgets.tokens - reserve.heal.tokens;
+        if (usedBy.other.steps >= stepsLeft)
+          return finish(
+            "budget",
+            `the stages other than repair have used their ${stepsLeft} of ${config.budgets.steps} steps; ` +
+              `${reserve.heal.steps} are kept for the repair stage (agent.budgets.reserve.heal), which has nothing to repair`,
+          );
+        if (usedBy.other.tokens >= tokensLeft)
+          return finish(
+            "budget",
+            `the stages other than repair have used their ${tokensLeft} of ${config.budgets.tokens} tokens ` +
+              `(${usedBy.other.tokens} used); ${reserve.heal.tokens} are kept for the repair stage ` +
+              "(agent.budgets.reserve.heal), which has nothing to repair",
+          );
+      }
+      // An agent's own budget, when the project set one: an agent that is
+      // stuck ends the run at its limit, not at the run's.
+      const mine = (usedByAgent[role.name] ??= { steps: 0, tokens: 0 });
+      const cap = agentBudgets?.[role.name];
+      if (cap && cap.steps > 0 && mine.steps >= cap.steps)
+        return finish(
+          "budget",
+          `the ${role.name} agent has used its ${cap.steps} steps (agent.budgets.stages.${role.name})`,
+        );
+      if (cap && cap.tokens > 0 && mine.tokens >= cap.tokens)
+        return finish(
+          "budget",
+          `the ${role.name} agent has used its ${cap.tokens} tokens ` +
+            `(${mine.tokens} used; agent.budgets.stages.${role.name})`,
+        );
+      mine.steps++;
+      usedBy[spender].steps++;
+      const turnModel = deps.models?.[role.name] ?? model;
+
       if (role.name !== currentRole) {
         currentRole = role.name;
         ledger.append(
@@ -838,9 +958,13 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
 
       const built = ctx.build({
         request: text,
-        skillInstructions: role.instructions
-          ? `${skill.instructions}\n\n${role.instructions}`
-          : skill.instructions,
+        // A role of the agent split brings its whole brief; heal adds its own
+        // to the skill's.
+        skillInstructions: role.replaces
+          ? role.instructions
+          : role.instructions
+            ? `${skill.instructions}\n\n${role.instructions}`
+            : skill.instructions,
         tools: roleTools,
         history,
         ...(gaps ? { gaps } : {}),
@@ -848,8 +972,10 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
       });
       ledger.append("context", built.event, clock.now());
 
-      const decision = await model.decide(built.input);
+      const decision = await turnModel.decide(built.input);
       tokens += decision.usage.inputTokens + decision.usage.outputTokens;
+      usedBy[spender].tokens += decision.usage.inputTokens + decision.usage.outputTokens;
+      mine.tokens += decision.usage.inputTokens + decision.usage.outputTokens;
       if (decision.note) notes.push(decision.note);
 
       // Goal reached → verify.
@@ -857,9 +983,9 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
         ledger.append(
           "inference",
           {
-            model: model.model,
-            ...(model.provider ? { provider: model.provider } : {}),
-            promptVersion: model.promptVersion,
+            model: turnModel.model,
+            ...(turnModel.provider ? { provider: turnModel.provider } : {}),
+            promptVersion: turnModel.promptVersion,
             toolName: null,
             args: null,
             usage: decision.usage,
@@ -908,9 +1034,9 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
         ledger.append(
           "inference",
           {
-            model: model.model,
-            ...(model.provider ? { provider: model.provider } : {}),
-            promptVersion: model.promptVersion,
+            model: turnModel.model,
+            ...(turnModel.provider ? { provider: turnModel.provider } : {}),
+            promptVersion: turnModel.promptVersion,
             toolName: call.toolName,
             args: call.args,
             usage: decision.usage,
@@ -923,11 +1049,27 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
         // An operation the environment has already refused is refused here,
         // BEFORE the approval batch is assembled — so the reviewer is never
         // asked to approve a call that is known to be dead on arrival.
-        const gateVerdict = withRepairApproval(
+        const judged = withSnapshotApproval(
           call,
-          withExecutionApproval(call, gate.judge(call, tool)),
-          role.name,
+          withRepairApproval(call, withExecutionApproval(call, gate.judge(call, tool)), role.name),
         );
+        // A tool the run has but this agent of the split does not: say that,
+        // not "unknown tool" — the tool exists, and the model has just read
+        // its name in the steps it was given.
+        const anothers =
+          !tool &&
+          role.replaces === true &&
+          visibleAfterRoute.some((t) => `${t.server}.${t.name}` === call.toolName);
+        const gateVerdict: GateVerdict = anothers
+          ? {
+              ...judged,
+              decision: "refuse",
+              reason:
+                `${call.toolName} is not one of the ${role.name} agent's tools. It belongs to ` +
+                "another agent of this run, and the runtime moves the run there when the record " +
+                "shows this part is done. Do your own part with the tools you were given.",
+            }
+          : judged;
         const quoted = deniedOps.get(operationKey(call.toolName, call.args));
         verdicts.push({
           call,
@@ -1165,7 +1307,9 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
           asks.filter((a) => a.verdict.reason.startsWith(REPAIR_ASK)).map((a) => a.call),
           ledger.read(),
         );
-        const note = [extra?.note, repairs].filter(Boolean).join("\n\n");
+        // For an approved image: the picture files to look at.
+        const pictures = snapshotNote(calls, deps.workspaceDir);
+        const note = [extra?.note, repairs, pictures].filter(Boolean).join("\n\n");
         const result = await approver.ask({
           approvalId,
           summary,
@@ -1307,7 +1451,17 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
         // were asked, not the run failing: the test stays failing, the heal
         // role ends for it (`roleFor`), and the rest of the run goes on.
         const allRepairs = asks.every((a) => a.verdict.reason.startsWith(REPAIR_ASK));
-        if (allRepairs) {
+        // The same for an image a person declined as the approved one: the
+        // visual test stays failing and is reported; the rest of the run goes on.
+        const allSnapshots = asks.every((a) => a.call.toolName === SNAPSHOT_TOOL);
+        if (allSnapshots) {
+          notes.push(
+            `The reviewer DENIED the image${
+              denialReason ? `: ${denialReason}` : ""
+            }. Do not ask for it again and do not change the test to pass without it. ` +
+              "Leave the visual test failing; it is reported as it stands.",
+          );
+        } else if (allRepairs) {
           notes.push(
             `The reviewer DENIED the locator repair${
               denialReason ? `: ${denialReason}` : ""

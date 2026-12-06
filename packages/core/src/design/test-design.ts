@@ -14,6 +14,7 @@ import { acLabels } from "../triage/settle.js";
 import { applyEdit } from "./edits.js";
 import { sameTest, TitleSet } from "./titles.js";
 import type { FrameworkProfile } from "../framework/survey.js";
+import { coversStory, isProjectKind, kindItemProblems, kindShapeProblems } from "./kinds.js";
 
 /**
  * Stage 2 of the workflow: the TEST DESIGN, declared before a single test is
@@ -39,7 +40,16 @@ import type { FrameworkProfile } from "../framework/survey.js";
  * reviewed by anyone who knows it, and compared across stories.
  */
 
-export const TEST_TYPES = ["functional", "security", "accessibility", "confirmation"] as const;
+export const TEST_TYPES = [
+  "functional",
+  "security",
+  "accessibility",
+  "confirmation",
+  // 3.0.0 — the rules of these three are in design/kinds.ts.
+  "responsive",
+  "cross-browser",
+  "visual",
+] as const;
 export type TestType = (typeof TEST_TYPES)[number];
 
 export const TYPE_MEANINGS: Record<TestType, string> = {
@@ -50,6 +60,12 @@ export const TYPE_MEANINGS: Record<TestType, string> = {
     "can the page be used without sight or a mouse: labels, contrast, keyboard focus — an automated axe-core scan (@axe-core/playwright)",
   confirmation:
     "a KNOWN defect: an Active bug's test is expected to fail (test.fail); a Resolved bug's test confirms the fix and stays as a regression test",
+  responsive:
+    "does the page still work at the widths that matter for it — a phone, a tablet, a desktop: the test sets the viewport itself and asserts what the layout must do there",
+  "cross-browser":
+    "does the same test pass in each browser the project runs (chromium, firefox, webkit) — reported per browser",
+  visual:
+    "does the page still look like its approved image — a screenshot comparison (toHaveScreenshot); a person approves the first image and any intended change",
 };
 
 export const DESIGN_TECHNIQUES = [
@@ -447,6 +463,7 @@ export function validateDesign(
 
     if (it.conditions.length === 0)
       problems.push(`${at}: list the test conditions — the values or situations exercised`);
+    problems.push(...kindItemProblems(it, at));
     if (!it.expected) problems.push(`${at}: say what must be observed`);
     // The rule the logout test broke: an expectation nobody specified.
     // An accessibility item has no criterion behind it: it is in scope because
@@ -461,6 +478,8 @@ export function validateDesign(
       // lowercase word like "page-2" is not mistaken for a key.
       /\b[A-Z][A-Z0-9_]+-\d+\b/.test(it.source) ||
       (it.type === "accessibility" && /config|test.?types|wcag|axe/i.test(it.source)) ||
+      // The same for the kinds a project asks for as a whole (design/kinds.ts).
+      (isProjectKind(it.type) && /config|test.?types/i.test(it.source)) ||
       // No criteria: the description and the story itself are what there is.
       (noCriteria && DERIVED_SOURCE.test(it.source));
     if (!sourced)
@@ -546,10 +565,7 @@ export function validateDesign(
     } else if (task !== undefined) {
       if (!facts.tasks.includes(task))
         problems.push(`${at}: covers task #${task}, which is not one of the story's tasks`);
-    } else if (!(
-      it.covers.toLowerCase() === "story" &&
-      (it.type === "accessibility" || noCriteria)
-    )) {
+    } else if (!(it.covers.toLowerCase() === "story" && (coversStory(it.type) || noCriteria))) {
       problems.push(
         `${at}: covers "${it.covers}" — name a criterion (AC-2), a bug (bug #48) or a task (task #46)`,
       );
@@ -1325,6 +1341,7 @@ export function shapeProblems(item: DesignItem, body: string): string[] {
           "(violations.map(v => v.id)) so the failure names the rules",
       );
   }
+  out.push(...kindShapeProblems(item, body));
   if (item.technique === "state-transition") {
     // An action-then-state test must show the ACTION happened before it
     // judges the state it leaves behind. 20260924T183415Z clicked Logout,

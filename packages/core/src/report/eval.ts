@@ -385,7 +385,12 @@ export function evaluate(input: EvalInput): EvalResult {
         `(${retrieval.goldOutOfStep.map((g) => g.id).join(", ")}): the gold file and the documents are out of step.`,
     );
   const unpriced = [
-    ...new Set(runs.filter((r) => r.costUsd === null && r.model).map((r) => r.model)),
+    ...new Set(
+      runs
+        .filter((r) => r.costUsd === null)
+        .flatMap((r) => r.models ?? (r.model ? [r.model] : []))
+        .filter((m) => !input.prices.usdPerMillion[m]),
+    ),
   ];
   if (unpriced.length > 0)
     notes.push(

@@ -130,8 +130,9 @@ After that, CI publishes every later version through OIDC, exactly like the engi
 
 `@attestqa/embedder-bedrock` (built 4 Dec 2026) has had neither step yet and is therefore **not** in
 the two plug-in loops of `release.yml`: a name that does not exist on npm would fail the release.
-It is to be published with 2.7.0, the first engine version that loads an embedder. Do the two steps
-above for it, then add `packages/embedder-bedrock` to both loops.
+No engine version loads an embedder yet (3.0.0 does not), so it is not published with 3.0.0. When
+an engine version does load one, do the two steps above for it, then add
+`packages/embedder-bedrock` to both loops.
 
 ## Version bumps
 

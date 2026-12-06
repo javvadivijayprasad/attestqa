@@ -16,6 +16,8 @@ import { DEFAULT_CAPABILITIES, DEFAULT_POLICY, POLICY_CLASSES } from "./types.js
 import { isRegisteredProvider, registeredProviderNames } from "./runtime/registry.js";
 import { knowledgePathProblem } from "./knowledge/paths.js";
 import { REPAIR_APPROVAL_MODES } from "./heal/repair-approval.js";
+import { TEST_TYPES } from "./design/test-design.js";
+import { AGENT_NAMES } from "./agents/names.js";
 
 /**
  * Loads the `agent:` section of `ai-quality.config.yaml` (PLAN §0.3). JSON is
@@ -89,6 +91,21 @@ export function agentConfigFromObject(raw: unknown, source = "<config>"): AgentC
         }
       : {}),
   };
+  const reserve = budgetReserve(b["reserve"], budgets, `${source}: agent.budgets.reserve`);
+  if (reserve) Object.assign(budgets, { reserve });
+
+  // The agent split and what comes with it (3.0.0). Each key is in the loaded
+  // config only when it is set, so a config without them hashes as before.
+  let agents: AgentConfig["agents"];
+  if (agent["agents"] !== undefined) {
+    const v = str(agent["agents"]);
+    if (v !== "single" && v !== "split")
+      throw new ConfigError(`${source}: agent.agents must be single or split`);
+    if (v === "split") agents = "split";
+  }
+  const stages = agentBudgets(b["stages"], budgets, agents, `${source}: agent.budgets.stages`);
+  if (stages) Object.assign(budgets, { stages });
+  const models = agentModels(agent["models"], agents, `${source}: agent.models`);
 
   const s = agent["scope"];
   if (!isObject(s)) throw new ConfigError(`${source}: agent.scope is required`);
@@ -128,7 +145,7 @@ export function agentConfigFromObject(raw: unknown, source = "<config>"): AgentC
 
   let test_types: string[] | undefined;
   if (agent["test_types"] !== undefined) {
-    const known = ["functional", "security", "accessibility", "confirmation"];
+    const known: readonly string[] = TEST_TYPES;
     const list = strList(agent["test_types"], `${source}: agent.test_types`);
     for (const t of list) {
       if (!known.includes(t))
@@ -188,7 +205,83 @@ export function agentConfigFromObject(raw: unknown, source = "<config>"): AgentC
     ...(approve_repairs !== undefined ? { approve_repairs } : {}),
     // Only when set, like the keys above: a config without it hashes as before.
     ...(knowledge ? { knowledge } : {}),
+    ...(agents ? { agents } : {}),
+    ...(models ? { models } : {}),
   };
+}
+
+/** An agent other than heal exists only in a run with the split. */
+function agentKey(key: string, agents: AgentConfig["agents"], where: string): void {
+  if (!(AGENT_NAMES as readonly string[]).includes(key))
+    throw new ConfigError(`${where} has unknown agent "${key}" (known: ${AGENT_NAMES.join(", ")})`);
+  if (key !== "heal" && agents !== "split")
+    throw new ConfigError(
+      `${where}.${key}: there is no ${key} agent unless agent.agents is split (only heal exists without it)`,
+    );
+}
+
+/**
+ * `agent.budgets.stages`: the most one agent may use.
+ *
+ *   budgets:
+ *     steps: 120
+ *     tokens: 1500000
+ *     stages:
+ *       author: { steps: 20, tokens: 300000 }
+ *       defect: { steps: 10 }
+ *
+ * A count left out, or 0, is no limit on that count.
+ */
+function agentBudgets(
+  raw: unknown,
+  budgets: { steps: number; tokens: number },
+  agents: AgentConfig["agents"],
+  where: string,
+): Record<string, { steps: number; tokens: number }> | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (!isObject(raw)) throw new ConfigError(`${where} must be a mapping of agent to steps, tokens`);
+  const out: Record<string, { steps: number; tokens: number }> = {};
+  for (const key of Object.keys(raw)) {
+    agentKey(key, agents, where);
+    const one = raw[key];
+    if (!isObject(one)) throw new ConfigError(`${where}.${key} must be a mapping: steps, tokens`);
+    for (const k of Object.keys(one))
+      if (k !== "steps" && k !== "tokens")
+        throw new ConfigError(`${where}.${key} has unknown key "${k}"`);
+    const count = (name: "steps" | "tokens"): number => {
+      const v = one[name];
+      if (v === undefined) return 0;
+      if (typeof v !== "number" || !Number.isInteger(v) || v < 0)
+        throw new ConfigError(`${where}.${key}.${name} must be a whole number, 0 or more`);
+      if (v > budgets[name])
+        throw new ConfigError(
+          `${where}.${key}.${name} is ${v}, more than the run's agent.budgets.${name} (${budgets[name]})`,
+        );
+      return v;
+    };
+    const steps = count("steps");
+    const tokens = count("tokens");
+    if (steps > 0 || tokens > 0) out[key] = { steps, tokens };
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/** `agent.models`: a model name per agent, on the provider of `agent.model`. */
+function agentModels(
+  raw: unknown,
+  agents: AgentConfig["agents"],
+  where: string,
+): Record<string, string> | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (!isObject(raw)) throw new ConfigError(`${where} must be a mapping of agent to model name`);
+  const out: Record<string, string> = {};
+  for (const key of Object.keys(raw)) {
+    agentKey(key, agents, where);
+    const name = str(raw[key]);
+    if (name === undefined) throw new ConfigError(`${where}.${key} must be a model name`);
+    out[key] = name;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 /**
@@ -491,6 +584,49 @@ function isObject(v: unknown): v is Record<string, unknown> {
 function str(v: unknown): string | undefined {
   return typeof v === "string" && v.length > 0 ? v : undefined;
 }
+/**
+ * `agent.budgets.reserve`: steps and tokens kept for the repair stage.
+ *
+ *   budgets:
+ *     steps: 120
+ *     tokens: 1500000
+ *     reserve:
+ *       heal: { steps: 15, tokens: 200000 }
+ *
+ * Returns nothing when nothing is kept, so a config without the key, or with
+ * zeros, loads to the object it always did and keeps its `configHash`.
+ */
+function budgetReserve(
+  raw: unknown,
+  budgets: { steps: number; tokens: number },
+  where: string,
+): { heal: { steps: number; tokens: number } } | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (!isObject(raw)) throw new ConfigError(`${where} must be a mapping with a "heal" entry`);
+  for (const key of Object.keys(raw))
+    if (key !== "heal")
+      throw new ConfigError(`${where} has unknown key "${key}" (only "heal" can keep a reserve)`);
+  const heal = raw["heal"];
+  if (heal === undefined || heal === null) return undefined;
+  if (!isObject(heal)) throw new ConfigError(`${where}.heal must be a mapping: steps, tokens`);
+  for (const key of Object.keys(heal))
+    if (key !== "steps" && key !== "tokens")
+      throw new ConfigError(`${where}.heal has unknown key "${key}"`);
+  const count = (v: unknown, name: "steps" | "tokens"): number => {
+    if (v === undefined) return 0;
+    if (typeof v !== "number" || !Number.isInteger(v) || v < 0)
+      throw new ConfigError(`${where}.heal.${name} must be a whole number, 0 or more`);
+    if (v >= budgets[name])
+      throw new ConfigError(
+        `${where}.heal.${name} is ${v}, which leaves nothing of agent.budgets.${name} (${budgets[name]}) for the other stages`,
+      );
+    return v;
+  };
+  const steps = count(heal["steps"], "steps");
+  const tokens = count(heal["tokens"], "tokens");
+  return steps === 0 && tokens === 0 ? undefined : { heal: { steps, tokens } };
+}
+
 function posInt(v: unknown, dflt: number, where: string): number {
   if (v === undefined) return dflt;
   if (typeof v !== "number" || !Number.isInteger(v) || v <= 0)

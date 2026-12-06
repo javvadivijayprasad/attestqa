@@ -1,0 +1,110 @@
+/**
+ * The one page `aqa serve` sends: its markup, its styles and its script, in
+ * this file, because the package ships only `dist` and the page must load
+ * nothing from anywhere.
+ *
+ * The script builds every element with `textContent`. Ledger text comes from a
+ * tracker, a model and a project's documents, and none of it is ever parsed
+ * as markup.
+ */
+
+import { CLIENT_SCRIPT } from "./client.js";
+
+const STYLE = `
+:root{color-scheme:light;--surface:#fcfcfb;--raised:#ffffff;--line:#e4e3df;--text:#0b0b0b;
+--text-2:#52514e;--text-3:#7a7974;--accent:#2a78d6;--accent-text:#ffffff;--good:#0a7d0a;
+--warning:#9a6200;--critical:#c22f2f;--code:#f3f2ee;--add:#e3f5e3;--del:#fbe4e4}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--surface:#1a1a19;--raised:#232322;
+--line:#383835;--text:#f0efec;--text-2:#c3c2b7;--text-3:#9a998f;--accent:#5a9ff0;--accent-text:#0b0b0b;
+--good:#4cc24c;--warning:#e0a63a;--critical:#f07878;--code:#2b2b29;--add:#1f3a1f;--del:#472424}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--surface);color:var(--text);
+font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{border-bottom:1px solid var(--line);background:var(--raised);position:sticky;top:0;z-index:2}
+.bar{max-width:1120px;margin:0 auto;padding:10px 16px 0;display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline}
+.brand{font-weight:650;font-size:17px}
+.where{color:var(--text-3);font-size:13px;overflow-wrap:anywhere}
+nav{max-width:1120px;margin:0 auto;padding:6px 8px 0;display:flex;flex-wrap:wrap;gap:2px}
+nav a{padding:8px 10px;color:var(--text-2);text-decoration:none;border-bottom:2px solid transparent}
+nav a:hover{color:var(--text)}
+nav a[aria-current=page]{color:var(--text);border-bottom-color:var(--accent);font-weight:600}
+.count{display:inline-block;min-width:20px;padding:0 6px;margin-left:6px;border-radius:10px;
+background:var(--warning);color:#fff;font-size:12px;font-weight:600;text-align:center}
+main{max-width:1120px;margin:0 auto;padding:20px 16px 64px}
+h1{font-size:22px;line-height:1.25;margin:0 0 4px}
+h2{font-size:17px;margin:28px 0 6px}
+h3{font-size:15px;margin:16px 0 4px}
+p{margin:6px 0}.sub{color:var(--text-2)}.muted{color:var(--text-3)}
+a{color:var(--accent)}
+.card{background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin:12px 0}
+.card h2{margin-top:2px}
+fieldset.card{min-width:0}
+legend{font-weight:600;padding:0 6px}
+.card.wait{border-color:var(--warning);border-width:2px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:12px 0}
+.tile{background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.tile b{display:block;font-size:22px;line-height:1.2;font-variant-numeric:tabular-nums}
+.tile span{color:var(--text-2);font-size:13px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--text-2);font-weight:600;font-size:13px}
+.scroll{overflow-x:auto}
+pre,code,.mono{font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;font-size:13px}
+pre{background:var(--code);border-radius:6px;padding:10px 12px;margin:8px 0;overflow:auto;white-space:pre-wrap;
+overflow-wrap:anywhere;max-height:420px}
+.status{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600;
+border:1px solid var(--line);color:var(--text-2)}
+.status.done,.status.passed,.status.covered{color:var(--good);border-color:var(--good)}
+.status.running,.status.waiting{color:var(--warning);border-color:var(--warning)}
+.status.error,.status.blocked,.status.refused,.status.budget,.status.failed,.status.missing{
+color:var(--critical);border-color:var(--critical)}
+label{display:block;margin:10px 0 4px;font-weight:600;font-size:14px}
+label.tick{display:flex;gap:8px;align-items:baseline;font-weight:400;margin:4px 0}
+label.tick.off{color:var(--text-3)}
+input[type=text],input[type=number],select,textarea{width:100%;max-width:520px;padding:7px 9px;
+border:1px solid var(--line);border-radius:6px;background:var(--raised);color:var(--text);font:inherit}
+textarea{min-height:64px}
+button{font:inherit;padding:7px 14px;border-radius:6px;border:1px solid var(--line);
+background:var(--raised);color:var(--text);cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-text);font-weight:600}
+button.deny{border-color:var(--critical);color:var(--critical)}
+button:disabled{opacity:.5;cursor:default}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.events{list-style:none;margin:0;padding:0}
+.events li{border-bottom:1px solid var(--line)}
+.events button{display:block;width:100%;text-align:left;border:0;border-radius:0;background:none;padding:6px 4px}
+.events button:hover{background:var(--code)}
+.events .n{color:var(--text-3);display:inline-block;min-width:44px;font-variant-numeric:tabular-nums}
+.diff{margin:8px 0;border:1px solid var(--line);border-radius:6px;overflow:auto}
+.diff div{padding:1px 10px;white-space:pre-wrap}
+.diff .add{background:var(--add)}.diff .del{background:var(--del)}
+.msg{padding:8px 12px;border-radius:6px;margin:10px 0;border:1px solid var(--line)}
+.msg.bad{border-color:var(--critical);color:var(--critical)}
+.msg.ok{border-color:var(--good);color:var(--good)}
+iframe{width:100%;height:78vh;border:1px solid var(--line);border-radius:8px;background:var(--raised)}
+@media (max-width:600px){main{padding:14px 10px 48px}th,td{padding:6px 6px}}
+`;
+
+export function renderPage(o: { token: string; nonce: string; version: string }): string {
+  // The token is base64url and the version is this package's own; both are
+  // placed in attributes, never in script text.
+  const attr = (s: string): string => s.replace(/[^A-Za-z0-9._+\-/=]/g, "");
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>attestqa</title>
+<style nonce="${attr(o.nonce)}">${STYLE}</style>
+</head>
+<body data-token="${attr(o.token)}" data-version="${attr(o.version)}">
+<header>
+<div class="bar"><span class="brand">attestqa</span><span class="where" id="where"></span></div>
+<nav id="nav" aria-label="Screens"></nav>
+</header>
+<main id="main"><p class="muted">Loading…</p></main>
+<script nonce="${attr(o.nonce)}">${CLIENT_SCRIPT}</script>
+</body>
+</html>
+`;
+}

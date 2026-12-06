@@ -34,6 +34,7 @@ import {
   renderCases,
 } from "../design/cases.js";
 import { surveyFramework } from "../framework/survey.js";
+import { briefParts, stageRole } from "../agents/stages.js";
 
 type RouteResult = ReturnType<NonNullable<Skill["route"]>>;
 
@@ -1032,9 +1033,14 @@ export function storyToTestsSkill(
   input: StoryToTestsOptions & {
     /** Azure DevOps project, passed on every preflight read. */
     project?: string;
+    /**
+     * `agent.agents: split`: the work is divided among the author, implement,
+     * execute and defect agents (`agents/stages.ts`). Absent: one agent.
+     */
+    agents?: "split";
   },
 ): Skill {
-  const { project, ...options } = input;
+  const { project, agents, ...options } = input;
   const tracker: Tracker = options.tracker ?? "ado";
   const canCreatePlans = tracker === "ado" && options.requireSuiteMembership !== false;
   /**
@@ -1282,9 +1288,67 @@ export function storyToTestsSkill(
     };
   };
 
+  const instructions = storyToTestsInstructions(
+    options.workItem,
+    options.testPlan,
+    canCreatePlans,
+    options.testTypes ?? [],
+    tracker,
+    options.docsOffered === true,
+    options.memoryOffered === true,
+  );
+  const allowedTools = [
+    ...trackerTools(
+      tracker,
+      canCreatePlans
+        ? STORY_TO_TESTS_TOOLS
+        : STORY_TO_TESTS_TOOLS.filter((t) => !TEST_PLAN_TOOLS.includes(t)),
+    ),
+    // Stage 2's one tool, shown only when the project has test types in scope.
+    ...(options.testTypes && options.testTypes.length > 0 ? ["aqa.test_design"] : []),
+    // The visual kind's one tool: putting a picture to a person as the
+    // approved image. Shown only to a project that asks for visual tests.
+    ...(options.testTypes?.includes("visual") ? ["pw.approve_snapshots"] : []),
+    // The project's synthetic-data generator, for a unique datum per test on a
+    // stateful story (W15). Listed always; it only reaches the model when the
+    // synthdata server is actually running (SYNTHDATA_CMD is set), so it is a
+    // no-op on a project that has not configured one.
+    "synthdata.generate",
+    // The synthdata CLI, for the rows of a Scenario Outline's Examples table
+    // (boundary and invalid values of a form field). Listed always, and like
+    // the tool above it only reaches the model when it is configured
+    // (SYNTHDATA_CLI is set).
+    "synthdata.examples",
+    // The project's own documents (ADR-008). Like the two above it reaches
+    // the model only when it is configured: `agent.knowledge.paths` is set
+    // and --servers names docs.
+    DOCS_SEARCH,
+    // What earlier runs observed (3.0.0). Reaches the model only when
+    // --servers names memory.
+    MEMORY_RECALL,
+  ];
+  // The agent split, when the project asks for it and the brief divides where
+  // `briefParts` expects. Otherwise the skill has one role, as before.
+  const parts = agents === "split" ? briefParts(instructions) : undefined;
+
   return {
     name: "story-to-tests",
     workItem: options.workItem,
+    ...(parts
+      ? {
+          stage: (events: AnyRunEvent[], state: { afterGaps: boolean }) =>
+            stageRole(events, {
+              parts,
+              allowed: allowedTools,
+              afterGaps: state.afterGaps,
+              designInScope: (options.testTypes ?? []).length > 0,
+              // Azure DevOps keeps test cases; Jira keeps none.
+              recordsCases: tracker === "ado",
+              workItem: options.workItem,
+              untested: untestedItems(events),
+            }),
+        }
+      : {}),
     refuse: makeStoryRefusal({
       ...(options.testTypes ? { testTypes: options.testTypes } : {}),
       // So a rule comparing a write against the file's previous content has a
@@ -1629,42 +1693,8 @@ export function storyToTestsSkill(
         deny: missing.length > 0 ? [] : [...AUTHORING_TOOLS],
       };
     },
-    instructions: storyToTestsInstructions(
-      options.workItem,
-      options.testPlan,
-      canCreatePlans,
-      options.testTypes ?? [],
-      tracker,
-      options.docsOffered === true,
-      options.memoryOffered === true,
-    ),
-    allowedTools: [
-      ...trackerTools(
-        tracker,
-        canCreatePlans
-          ? STORY_TO_TESTS_TOOLS
-          : STORY_TO_TESTS_TOOLS.filter((t) => !TEST_PLAN_TOOLS.includes(t)),
-      ),
-      // Stage 2's one tool, shown only when the project has test types in scope.
-      ...(options.testTypes && options.testTypes.length > 0 ? ["aqa.test_design"] : []),
-      // The project's synthetic-data generator, for a unique datum per test on a
-      // stateful story (W15). Listed always; it only reaches the model when the
-      // synthdata server is actually running (SYNTHDATA_CMD is set), so it is a
-      // no-op on a project that has not configured one.
-      "synthdata.generate",
-      // The synthdata CLI, for the rows of a Scenario Outline's Examples table
-      // (boundary and invalid values of a form field). Listed always, and like
-      // the tool above it only reaches the model when it is configured
-      // (SYNTHDATA_CLI is set).
-      "synthdata.examples",
-      // The project's own documents (ADR-008). Like the two above it reaches
-      // the model only when it is configured: `agent.knowledge.paths` is set
-      // and --servers names docs.
-      DOCS_SEARCH,
-      // What earlier runs observed (2.7.0). Reaches the model only when
-      // --servers names memory.
-      MEMORY_RECALL,
-    ],
+    instructions,
+    allowedTools,
     // A passage is a source like the story: kept whole and trimmed last, so
     // the words an item quotes are still in front of the model when it
     // writes the item.
@@ -1741,6 +1771,62 @@ const DOCS_SEARCH_STEP = `
 `;
 
 /** Stage 2: the test design, declared and approved before any test is written. */
+/**
+ * The three kinds a project asks for as a whole (design/kinds.ts), each only
+ * when it is in scope: a project that has not asked for one reads the design
+ * step exactly as it read it before 3.0.0.
+ */
+function projectKindsText(types: readonly string[]): string {
+  const blocks: string[] = [];
+  if (types.includes("responsive"))
+    blocks.push(`     - responsive: does the page still work at the widths that matter for THIS
+       story. Covers "story" (or a criterion that speaks of layout); source
+       "agent.test_types" unless a criterion or task says it. In conditions,
+       name each viewport as width x height — "viewport 390x844 (phone)",
+       "viewport 768x1024 (tablet)", "viewport 1280x800 (desktop)" — and name
+       only widths at which this story's page really differs. In rationale, say
+       what changes there (the menu collapses, the table becomes cards). The
+       test sets the size itself, before it opens the page:
+       await page.setViewportSize({ width: 390, height: 844 }) — and asserts
+       what the layout must do: the control is visible and inside the viewport
+       (toBeInViewport), the page does not scroll sideways
+       (document.documentElement.scrollWidth <= window.innerWidth), the menu
+       button replaces the menu. "The page loads" is not a layout assertion.`);
+  if (types.includes("cross-browser"))
+    blocks.push(`     - cross-browser: the same test must pass in each browser the project runs.
+       Covers "story" (or a criterion); source "agent.test_types". In
+       conditions, name the browsers — at least two of chromium, firefox,
+       webkit — and only browsers the project's playwright.config.ts has a
+       project for (the framework survey lists the config; the runtime checks
+       this and tells you which browsers the project runs). You do not choose a
+       browser in the test: Playwright runs every test once per project, and
+       pw.run_tests reports each test's result per browser. Write the steps and
+       assertions once, with no branch on browserName and no test.skip. If the
+       page really differs in one browser, that is the finding: the test fails
+       there, and the failure says in which browser.`);
+  if (types.includes("visual"))
+    blocks.push(`     - visual: the page, or one region of it, still looks like its approved
+       image. Covers "story" (or a criterion); source "agent.test_types". In
+       conditions, name the image — "baseline checkout-summary.png" — and what
+       is in it (the whole page, or which region), and anything that must be
+       held still for the picture to be the same twice (a fixed viewport,
+       animations off, a clock or a carousel masked). The test compares with
+       await expect(page).toHaveScreenshot("checkout-summary.png") — or the same
+       on a locator for a region. State no tolerance (maxDiffPixelRatio,
+       maxDiffPixels, threshold) unless the design item's conditions state the
+       same number: a comparison that allows any difference checks nothing.
+       YOU NEVER CREATE OR REPLACE AN APPROVED IMAGE. The first run has no image
+       to compare with, so the test fails and pw.run_tests returns, under
+       "snapshots", the picture it took as a candidate. Call pw.approve_snapshots
+       with those baselines: a person looks at each candidate and approves or
+       denies it. Approved, the image becomes the baseline and the next run
+       compares against it. The same when a later run differs and the change is
+       intended. If the person denies, that is the end of it: the test stays
+       failing and is reported; do not ask again and do not change the test to
+       make it pass.`);
+  return blocks.length > 0 ? `${blocks.join("\n")}\n` : "";
+}
+
 function testDesignStep(types: readonly string[], docsOffered = false): string {
   return `1c. STAGE 2 — DESIGN THE TESTS, AND HAVE THE DESIGN APPROVED, BEFORE WRITING ANY.
    Call aqa.test_design with the whole design. A person approves it before you
@@ -1847,7 +1933,7 @@ ${docsOffered ? DOCS_SEARCH_STEP : ""}
        Resolved → confirms the fix and stays as a regression test. New → a
        claim; test it only if it touches this story, and never as expected to
        fail.
-
+${projectKindsText(types)}
    Every open bug is either tested or listed under "excluded" with a reason
    ("bug #49 — New: an unconfirmed claim"). Every type in scope is used, or
    listed under "excluded" with a reason. Every criterion has a functional item.
