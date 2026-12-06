@@ -18,7 +18,7 @@ import { changedPaths, projectState, projectVersion } from "../src/runtime/proje
 import { StubTools } from "../src/runtime/tools.js";
 
 /**
- * 2.7.0: a run records the version of the project it started from — the git
+ * 3.0.0: a run records the version of the project it started from — the git
  * commit, whether the workspace differs from it, and a hash of the files that
  * differ — so that two runs can be said to have met the same tests.
  */

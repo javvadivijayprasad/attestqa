@@ -1,3 +1,4 @@
+import { CANDIDATES_DIR } from "./visual/baselines.js";
 import { replayRules } from "./replay/rules.js";
 import { StageTracker } from "./runtime/stages.js";
 import {
@@ -63,7 +64,9 @@ import { DEFAULT_PRICES, parsePrices, PriceError } from "./report/eval-prices.js
 import { HealTools } from "./mcp/adapters/heal.js";
 import { SummaryTools } from "./mcp/adapters/summary.js";
 import { TestDesignTools } from "./mcp/adapters/test-design.js";
-import type { TestType } from "./design/test-design.js";
+import { TEST_TYPES, type TestType } from "./design/test-design.js";
+import { startServer } from "./serve/server.js";
+import { spawn } from "node:child_process";
 import { DefectProfileTools } from "./mcp/adapters/defect-profile.js";
 import { ScopedGate, matchesAny } from "./governance/policy.js";
 import { mask, scrub } from "./governance/scrub.js";
@@ -207,7 +210,8 @@ Usage:
   aqa run "<request>" --config <ai-quality.config.yaml> [--ledger .aqa]
           [--approval terminal|file] [--approval-timeout <seconds>]
           [--skill story-to-tests|defect-profile] [--work-item <id>] [--dry-run]
-          [--tracker ado|jira] [--servers ...] [--workspace .] [--env .env] [--fresh]
+          [--tracker ado|jira] [--servers ...] [--add-servers ...] [--kinds ...]
+          [--workspace .] [--env .env] [--fresh]
       Run the agent loop. For story-to-tests (the default) the work item comes from
       the request ("AB#1") unless --work-item says otherwise, and must be in
       agent.scope.work_items. defect-profile takes no work item: it reads the
@@ -222,6 +226,11 @@ Usage:
       make no model or tool calls, exit 0.
       --servers: add "memory" to the list to offer the read-only memory.recall tool,
       which answers from the ledgers of earlier runs (off unless named).
+      --add-servers: names added to the default list (or to --servers), for example
+      "docs,memory", without having to repeat the list.
+      --kinds: the kinds of test for this one run, in place of agent.test_types — for
+      example "functional,accessibility". A different set is a different design: the
+      story is designed and approved again.
       --fresh (evaluation only): design and author the story from scratch — earlier
       runs and existing coverage are ignored. The run stops at once if the story's
       scenarios are still in the feature file; move them aside first.
@@ -229,6 +238,17 @@ Usage:
       with decision:null; set "decision" to "approved" or "denied" (and optionally "by")
       to answer. Silence past --approval-timeout (default 1800s) counts as denied.
       Exit codes: 0 done, 1 error, 2 blocked, 3 refused, 4 budget.
+
+  aqa serve --config <ai-quality.config.yaml> [--workspace .] [--ledger .aqa] [--env .env]
+            [--port 4317] [--no-open]
+      Open the project in a web page on this machine: start a run, answer its approvals,
+      and read the runs, coverage, evaluation and memory. The page is served on 127.0.0.1
+      only and is another reader of the run ledgers: it holds nothing of its own. A run
+      started there is an ordinary aqa run with --approval file. Settings saved there are
+      written to the config file after the change is shown; keys and passwords stay in
+      .env and are never read or shown. --port: fails if that port is in use (without
+      it, the next free port from 4317 is taken); 0 lets the system pick. Ctrl+C stops
+      it, and stops the runs started from the page.
 
   aqa --version | -v      aqa --help | -h
 `;
@@ -254,6 +274,7 @@ export async function main(argv: string[], io: CliIo = stdio()): Promise<number>
     if (cmd === "eval") return await evalCommand(rest, io);
     if (cmd === "memory") return memory(rest, io);
     if (cmd === "run") return await run(rest, io);
+    if (cmd === "serve") return await serve(rest, io);
     io.err(`Unknown command: ${cmd}\n\n${USAGE}`);
     return 1;
   } catch (e) {
@@ -464,10 +485,14 @@ async function buildTooling(
   loadDotEnv(flag(args, "--env") ?? ".env");
   const env = readRuntimeEnv(process.env, { requireAnthropic: false });
   const workspace = resolve(flag(args, "--workspace") ?? ".");
-  const wanted = (flag(args, "--servers") ?? defaultServers)
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const wanted = [
+    ...new Set(
+      `${flag(args, "--servers") ?? defaultServers},${flag(args, "--add-servers") ?? ""}`
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  ];
 
   const specs: ServerSpec[] = [];
   for (const w of wanted) {
@@ -530,7 +555,13 @@ async function buildTooling(
         const clients: ToolClient[] = specs.length > 0 ? [mcp] : [];
         if (wanted.includes("fs"))
           clients.push(
-            new FsTools(workspace, { records: [resolve(flag(args, "--ledger") ?? ".aqa")] }),
+            new FsTools(workspace, {
+              records: [
+                resolve(flag(args, "--ledger") ?? ".aqa"),
+                // The pictures waiting for a person, and the index of them.
+                resolve(workspace, CANDIDATES_DIR),
+              ],
+            }),
           );
         if (wanted.includes("bdd2pw")) {
           // The pair, or neither. bdd2pw will not send a prompt without the
@@ -576,7 +607,7 @@ async function buildTooling(
           );
         if (wanted.includes("docs") && knowledge)
           clients.push(new DocsTools(workspace, resolve(flag(args, "--ledger") ?? ".aqa")));
-        // What earlier runs observed (2.7.0). Off unless --servers names it.
+        // What earlier runs observed (3.0.0). Off unless --servers names it.
         if (wanted.includes("memory"))
           clients.push(new MemoryTools(resolve(flag(args, "--ledger") ?? ".aqa"), currentRunId));
         return { tools: new CompositeTools(clients), close: () => mcp.close() };
@@ -647,6 +678,24 @@ export async function run(args: string[], io: CliIo, deps: ToolingDeps = {}): Pr
   }
 
   const config = await loadAgentConfig(configPath);
+  // The kinds of test for this one run. Set on the config itself, so the run's
+  // config hash and the story's fingerprint say what the run was really given.
+  const kinds = flag(args, "--kinds");
+  if (kinds !== undefined) {
+    const list = kinds
+      .split(",")
+      .map((k) => k.trim())
+      .filter(Boolean);
+    const known: readonly string[] = TEST_TYPES;
+    const unknown = list.filter((k) => !known.includes(k));
+    if (list.length === 0 || unknown.length > 0) {
+      io.err(
+        `aqa run: --kinds ${unknown.length > 0 ? `has unknown kind(s) ${unknown.join(", ")}` : "names no kind"} (known: ${TEST_TYPES.join(", ")})\n`,
+      );
+      return 1;
+    }
+    config.test_types = list;
+  }
 
   if (!dryRun)
     return live(request, args, config, io, deps, {
@@ -925,6 +974,7 @@ async function live(
             ...(examplesOffered ? { examplesOffered: true } : {}),
             ...(docsOffered ? { docsOffered: true } : {}),
             ...(memoryOffered ? { memoryOffered: true } : {}),
+            ...(config.agents === "split" ? { agents: "split" as const } : {}),
             // The document index as it is now, for a design carried from an
             // earlier run that cites a passage of it.
             knowledgePassages: () => {
@@ -977,6 +1027,23 @@ async function live(
         warn: (m) => io.err(`aqa: ${scrub(m).text}\n`),
       });
 
+    // A model of its own for an agent (`agent.models`): the same provider and
+    // credential, another model name.
+    const models: Record<string, ReturnType<typeof buildModel>> = {};
+    if (!deps.buildModel)
+      for (const [agent, name] of Object.entries(config.models ?? {}))
+        models[agent] = buildModel({
+          config: config.model,
+          env,
+          promptVersion: config.prompt_version,
+          modelOverride: name,
+          ...(config.budgets.maxOutputTokens
+            ? { maxOutputTokens: config.budgets.maxOutputTokens }
+            : {}),
+          ...(tokenSource ? { tokenSource } : {}),
+          warn: (m) => io.err(`aqa: ${scrub(m).text}\n`),
+        });
+
     io.err(`aqa run ${ledger.runId}: "${request}"\n`);
     io.err(
       `aqa: skill ${skill.name}, ${
@@ -1027,6 +1094,7 @@ async function live(
       },
       ...(project ? { project } : {}),
       model,
+      ...(Object.keys(models).length > 0 ? { models } : {}),
       tools,
       gate: new ScopedGate(config.policy, config.scope, { sandbox: env.sandbox }),
       approver,
@@ -1068,12 +1136,83 @@ function positional(args: string[]): string[] {
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
     if (a.startsWith("--")) {
-      if (a !== "--dry-run" && a !== "--fresh") i++; // skip the value of a --flag value pair
+      if (a !== "--dry-run" && a !== "--fresh" && a !== "--no-open") i++; // skip the value of a --flag value pair
       continue;
     }
     out.push(a);
   }
   return out;
+}
+
+/**
+ * `aqa serve`: the project in a web page on this machine (src/serve/server.ts).
+ * Returns when the process is told to stop.
+ */
+export async function serve(
+  args: string[],
+  io: CliIo,
+  hooks: { stopped?: Promise<void>; started?: (url: string) => void } = {},
+): Promise<number> {
+  const configPath = flag(args, "--config");
+  if (!configPath) return (io.err("aqa serve: --config <ai-quality.config.yaml> is required\n"), 1);
+  if (!existsSync(resolve(configPath)))
+    return (io.err(`aqa serve: no config file at ${resolve(configPath)}\n`), 1);
+  const given = flag(args, "--port");
+  const port = given === undefined ? 4317 : Number(given);
+  if (!Number.isInteger(port) || port < 0 || port > 65535)
+    return (io.err("aqa serve: --port must be a port number, or 0 for any free one\n"), 1);
+  const envFile = flag(args, "--env");
+  let serving;
+  try {
+    serving = await startServer({
+      ctx: {
+        configFile: resolve(configPath),
+        workspace: resolve(flag(args, "--workspace") ?? "."),
+        ledgerRoot: resolve(flag(args, "--ledger") ?? ".aqa"),
+        liveLine,
+      },
+      version: VERSION,
+      port,
+      searchPorts: given === undefined,
+      ...(envFile ? { envFile: resolve(envFile) } : {}),
+      // The same node, the same flags and the same CLI file that is running now.
+      cli: { command: process.execPath, args: [...process.execArgv, process.argv[1] ?? ""] },
+    });
+  } catch (e) {
+    return (io.err(`aqa serve: ${(e as Error).message}\n`), 1);
+  }
+  io.out(`aqa serve: ${serving.url}\n`);
+  io.err("aqa serve: this machine only (127.0.0.1). Ctrl+C stops it.\n");
+  hooks.started?.(serving.url);
+  if (!args.includes("--no-open")) openInBrowser(serving.url);
+  await (hooks.stopped ??
+    new Promise<void>((done) => {
+      process.once("SIGINT", () => done());
+      process.once("SIGTERM", () => done());
+    }));
+  await serving.close();
+  return 0;
+}
+
+/** Best effort: a machine with no browser to open still has the address printed. */
+function openInBrowser(url: string): void {
+  try {
+    const [command, commandArgs] =
+      process.platform === "win32"
+        ? ["cmd", ["/c", "start", "", url]]
+        : process.platform === "darwin"
+          ? ["open", [url]]
+          : ["xdg-open", [url]];
+    const child = spawn(command as string, commandArgs as string[], {
+      stdio: "ignore",
+      detached: true,
+      windowsHide: true,
+    });
+    child.on("error", () => undefined);
+    child.unref();
+  } catch {
+    /* the address is on the terminal */
+  }
 }
 
 // Only run when invoked as the CLI entry (tsup banner adds the shebang).

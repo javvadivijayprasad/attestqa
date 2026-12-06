@@ -25,7 +25,8 @@ import { rangeValuesOwed } from "../design/stated-ranges.js";
 import { citationProblems } from "../design/citations.js";
 import { applyEdit, editHits } from "../design/edits.js";
 import { exhaustedTests, MAX_REPAIRS_PER_TEST, quarantinedTitles } from "../triage/quarantine.js";
-import { missingImports } from "../framework/survey.js";
+import { missingImports, projectConfigText } from "../framework/survey.js";
+import { crossBrowserConfigProblems } from "../design/kinds.js";
 import {
   assertionsOf,
   isPartialRead,
@@ -178,6 +179,10 @@ function invalidDesign(
   const design = parseDesign(call.args);
   const problems = [
     ...validateDesign(design, facts, types),
+    // A browser a cross-browser item names is one the project's config runs.
+    ...(workspaceDir && design.items.some((it) => it.type === "cross-browser")
+      ? crossBrowserConfigProblems(design.items, projectConfigText(workspaceDir))
+      : []),
     ...takenDesignIds(design, facts, events, workspaceDir),
     // A passage cited from a project document was returned in this run, and
     // holds the words the item quotes (design/citations.ts).

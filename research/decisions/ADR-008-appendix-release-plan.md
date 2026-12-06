@@ -3,6 +3,10 @@
 Date: 2026-11-12 · Status: accepted (plan; nothing built) · Belongs to
 `ADR-008-project-document-retrieval.md`
 
+> **Changed on 5 Dec 2026 (ADR-009).** 2.7.0 to 2.11.0 below ship as one release, 3.0.0. API
+> testing and the stages after it are one major later than written here (API testing is 4.0.0).
+> The text below is the plan as it was agreed on 12 Nov and is not edited.
+
 This appendix records what was discussed and agreed for each release on 12 Nov 2026, in more
 detail than the decision record. Each release still gets its own design when its turn comes, and
 a release ships whatever is finished and tested on its date. `ROADMAP.md` is the short form.

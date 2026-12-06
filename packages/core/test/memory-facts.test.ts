@@ -8,7 +8,7 @@ import { readFacts, rebuildMemory, renderWhy, serialiseFacts } from "../src/memo
 import type { AnyRunEvent } from "../src/types.js";
 
 /**
- * 2.7.0, first slice: memory is a projection of the run ledgers.
+ * 3.0.0, first slice: memory is a projection of the run ledgers.
  *
  * The situations are the ones the recorded runs hold: Toolshop tests whose
  * result changed between two suite runs with nothing written in between (run
@@ -18,7 +18,7 @@ import type { AnyRunEvent } from "../src/types.js";
 type Step =
   | { tool: string; args?: Record<string, unknown>; result?: unknown; ok?: boolean }
   | { ask: string; calls: Array<{ toolName: string; args: Record<string, unknown> }> }
-  | { answer: string; decision: "approved" | "denied" | "timeout"; reason?: string };
+  | { answer: string; decision: "approved" | "denied"; by?: string; reason?: string };
 
 /** A ledger from a list of steps: a call and its observation for each tool step. */
 function ledger(runId: string, steps: Step[], request: Record<string, unknown> = {}): RunLedger {
@@ -35,7 +35,7 @@ function ledger(runId: string, steps: Step[], request: Record<string, unknown> =
       push("approval_resolved", {
         approvalId: s.answer,
         decision: s.decision,
-        by: "reviewer",
+        by: s.by ?? "reviewer",
         at: "2026-12-04T00:00:00Z",
         ...(s.reason ? { reason: s.reason } : {}),
       });
@@ -122,6 +122,13 @@ describe("a flaky test", () => {
     expect(keys(facts)).toEqual([`flaky-test:${SPEC}::${A}`]);
   });
 
+  it("is still claimed when the run asked its memory about the test between them", () => {
+    // Step 7a of the brief: a failing test is looked up before it is re-run.
+    const recall: Step = { tool: "memory.recall", args: { test: A } };
+    const facts = projectFacts([ledger("r1", [suite([A]), recall, suite([])])]);
+    expect(keys(facts)).toEqual([`flaky-test:${SPEC}::${A}`]);
+  });
+
   it("is not claimed when the application could not be reached, or nothing passed at all", () => {
     const down = "Error: page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:3003/";
     expect(projectFacts([ledger("r1", [suite([A], down), suite([])])])).toEqual([]);
@@ -162,7 +169,7 @@ const readFeature: Step = {
 };
 
 /**
- * From 2.7.0 a run records the version of the project it started from, so two
+ * From 3.0.0 a run records the version of the project it started from, so two
  * runs can be said to have met the same tests.
  */
 describe("a flaky test, across two runs", () => {
@@ -287,6 +294,30 @@ describe("the tests of a story", () => {
     expect(facts[1]?.value["tests"]).toEqual([{ file: SPEC, test: B }]);
   });
 
+  it("are not taken from a filtered run: one test green is not the suite green", () => {
+    const one: Step = {
+      tool: "pw.run_tests",
+      args: { grep: A },
+      result: {
+        passed: 1,
+        failed: 0,
+        skipped: 0,
+        flaky: 0,
+        green: true,
+        tests: [{ title: A, file: SPEC, status: "passed" }],
+        failures: [],
+      },
+    };
+    const stories = (facts: Fact[]) => facts.filter((f) => f.kind === "story-tests");
+    // The suite was red, then one repaired test passed alone: nothing is green.
+    expect(stories(projectFacts([ledger("r1", [readFeature, suite([B]), one])]))).toEqual([]);
+    // The suite was green, then one test was run alone: both stories keep their test.
+    expect(keys(stories(projectFacts([ledger("r2", [readFeature, suite([]), one])])))).toEqual([
+      `story-tests:7@${FEATURE}`,
+      `story-tests:8@${FEATURE}`,
+    ]);
+  });
+
   it("are not recorded from a run whose final suite run was not green", () => {
     const facts = projectFacts([ledger("r1", [readFeature, suite([]), suite([B])])]);
     expect(facts.filter((f) => f.kind === "story-tests")).toEqual([]);
@@ -409,8 +440,15 @@ describe("a repair a person denied", () => {
   });
 
   it("is not recorded for an approval nobody answered", () => {
+    // What `--approval file` writes when the time runs out (FileApprover.ask):
+    // denied, by "timeout". Nobody looked at the repair.
     const facts = projectFacts([
-      ledger("r1", [suite([A]), reading, asked, { answer: "apr-0001", decision: "timeout" }]),
+      ledger("r1", [
+        suite([A]),
+        reading,
+        asked,
+        { answer: "apr-0001", decision: "denied", by: "timeout" },
+      ]),
     ]);
     expect(facts).toEqual([]);
   });

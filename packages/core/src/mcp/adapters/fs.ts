@@ -17,7 +17,7 @@ export class FsTools implements ToolClient {
   /**
    * `records` are folders the runtime writes and the agent may not: the ledger
    * root. A ledger kept inside the workspace (the default, `.aqa`) was writable
-   * like any other folder there, and from 2.7.0 a run reads what earlier
+   * like any other folder there, and from 3.0.0 a run reads what earlier
    * ledgers hold (`memory.recall`), so a file written there could pass for
    * something an earlier run observed. Reading is as it was.
    */

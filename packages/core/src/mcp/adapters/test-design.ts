@@ -14,6 +14,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { coverageOf, featurePathFor, specPathFor } from "../../design/test-design.js";
 import { changedItems } from "../../design/cases.js";
+import { crossBrowserConfigProblems, isProjectKind } from "../../design/kinds.js";
+import { projectConfigText } from "../../framework/survey.js";
 import type { LedgerView } from "./summary.js";
 
 /**
@@ -84,7 +86,13 @@ export class TestDesignTools implements ToolClient {
                     description: "D1, D2, … — each scenario is tagged @design:D1",
                   },
                   covers: { type: "string" },
-                  type: { type: "string", enum: [...TEST_TYPES] },
+                  // The four kinds every project has had, and of the later
+                  // ones those this project asks for: a project that has not
+                  // asked sees the tool exactly as before.
+                  type: {
+                    type: "string",
+                    enum: TEST_TYPES.filter((t) => !isProjectKind(t) || this.inScope.includes(t)),
+                  },
                   technique: { type: "string", enum: [...DESIGN_TECHNIQUES] },
                   conditions: { type: "array", items: { type: "string" } },
                   expected: { type: "string" },
@@ -134,7 +142,12 @@ export class TestDesignTools implements ToolClient {
         artefacts: [],
       };
     const design = parseDesign(args);
-    const problems = validateDesign(design, facts, this.inScope);
+    const problems = [
+      ...validateDesign(design, facts, this.inScope),
+      ...(this.workspaceDir && design.items.some((it) => it.type === "cross-browser")
+        ? crossBrowserConfigProblems(design.items, projectConfigText(this.workspaceDir))
+        : []),
+    ];
     if (problems.length > 0)
       return { ok: false, result: { message: "design rejected", problems }, artefacts: [] };
     // What is already tested, so the record says what this run will WRITE as

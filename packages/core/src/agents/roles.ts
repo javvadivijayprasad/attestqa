@@ -34,7 +34,11 @@ import {
 import { TitleSet } from "../design/titles.js";
 import type { TrackerId } from "../design/ids.js";
 
-export type RoleName = "heal" | "default";
+/**
+ * `heal` and `default` are every run's. The other four are the agent split
+ * (`stages.ts`), and only a run whose project asks for it ever has them.
+ */
+export type RoleName = "heal" | "default" | "author" | "implement" | "execute" | "defect";
 
 export interface Role {
   name: RoleName;
@@ -42,6 +46,11 @@ export interface Role {
   tools: string[];
   /** Appended to the skill's instructions while the role is active. */
   instructions: string;
+  /**
+   * The instructions are the role's whole brief, in place of the skill's, not
+   * an addition to it. Set by the four roles of the agent split.
+   */
+  replaces?: boolean;
   /** One line for the ledger and the terminal: why this role, now. */
   because: string;
 }
@@ -93,7 +102,7 @@ const HEAL_TOOLS = [
 /**
  * Tools the healer also has in a run that offers them, and not otherwise, so
  * the role recorded in the ledger of a run without them is what it always was.
- * `memory.recall` (2.7.0): a repair of this locator a person denied, a repair
+ * `memory.recall` (3.0.0): a repair of this locator a person denied, a repair
  * that worked.
  */
 const HEAL_TOOLS_WHEN_OFFERED = ["memory.recall"];

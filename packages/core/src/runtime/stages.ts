@@ -25,6 +25,14 @@ const LABEL: Record<Stage, string> = {
   defects: "Creating defects",
 };
 
+/** The agents of the split (`agents/stages.ts`), as a run's live lines name them. */
+const AGENT_LABEL: Record<string, string> = {
+  author: "author",
+  implement: "implement",
+  execute: "execute",
+  defect: "defect",
+};
+
 const BUG_TOOLS = new Set(["jira.create_bug", "ado.wit_work_item_write"]);
 const SUITE = "pw.run_tests";
 
@@ -226,6 +234,9 @@ export class StageTracker {
           this.started.delete("healing");
           start("healing", String(p["because"] ?? "").slice(0, 140));
         } else if (this.started.has("healing")) finish("healing");
+        // The agent split: say which agent has the run, and why.
+        if (AGENT_LABEL[role])
+          out.push(`== Agent: ${AGENT_LABEL[role]} — ${String(p["because"] ?? "").slice(0, 160)}`);
         break;
       }
       case "triage": {
@@ -337,6 +348,11 @@ export class StageTracker {
           );
         if (this.qaRecord)
           out.push(`     Test cases    : ${this.qaRecord.key}  ${this.qaRecord.url}`);
+        // How the budget was split, in a run that keeps a reserve for repairs.
+        const split = budgetSplit(p["budget"]);
+        if (split) out.push(`     Budget        : ${split}`);
+        const byAgent = agentSplit(p["agents"]);
+        if (byAgent) out.push(`     Agents        : ${byAgent}`);
         if (this.forReview.length > 0) {
           out.push(
             `     Needs your review (${this.forReview.length}) — tests that work but check less than the design:`,
@@ -388,4 +404,49 @@ export class StageTracker {
     finish("authoring");
     finish("build");
   }
+}
+
+/**
+ * "repair used 3 steps (of 15 kept) and 41,200 tokens; the other stages 105 steps and 1,230,000 tokens".
+ * Only a run with `agent.budgets.reserve` writes the split into its `end` event.
+ */
+/**
+ * "author 6 steps, 81,000 tokens; implement 14 steps, 402,000 tokens; …" — what
+ * each agent used, from the `end` event of a run with the agent split.
+ */
+export function agentSplit(agents: unknown): string | undefined {
+  if (!agents || typeof agents !== "object") return undefined;
+  const n = (v: unknown): string => Number(v ?? 0).toLocaleString("en-US");
+  const order = ["author", "implement", "execute", "heal", "defect", "default"];
+  const rows = Object.entries(agents as Record<string, { steps?: number; tokens?: number }>)
+    .filter(([, u]) => Number(u?.steps ?? 0) > 0)
+    .sort(([a], [b]) => order.indexOf(a) - order.indexOf(b))
+    .map(
+      ([name, u]) =>
+        `${name === "default" ? "the retry" : name} ${n(u.steps)} steps, ${n(u.tokens)} tokens`,
+    );
+  return rows.length > 0 ? rows.join("; ") : undefined;
+}
+
+export function budgetSplit(budget: unknown): string | undefined {
+  const b = budget as
+    | {
+        reserve?: { heal?: { steps?: number; tokens?: number } };
+        used?: Record<string, { steps?: number; tokens?: number }>;
+      }
+    | undefined;
+  const heal = b?.used?.["heal"];
+  const other = b?.used?.["other"];
+  if (!b?.reserve?.heal || !heal || !other) return undefined;
+  const n = (v: number | undefined): string => (v ?? 0).toLocaleString("en-US");
+  const kept = [
+    b.reserve.heal.steps ? `${n(b.reserve.heal.steps)} steps` : "",
+    b.reserve.heal.tokens ? `${n(b.reserve.heal.tokens)} tokens` : "",
+  ]
+    .filter(Boolean)
+    .join(" and ");
+  return (
+    `repair used ${n(heal.steps)} steps and ${n(heal.tokens)} tokens (${kept} kept for it); ` +
+    `the other stages ${n(other.steps)} steps and ${n(other.tokens)} tokens`
+  );
 }

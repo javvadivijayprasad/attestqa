@@ -1,0 +1,869 @@
+/**
+ * The script of the `aqa serve` page, as text.
+ *
+ * It is plain JavaScript in a string because the package's TypeScript is
+ * compiled for Node, with no browser types. `test/serve-page.test.ts` parses
+ * it, and `test/serve-browser.test.ts` runs it in a real browser.
+ *
+ * Rules it keeps: text only ever reaches the page through `textContent`; it
+ * calls this server and nothing else; it holds no state a reload would lose
+ * except what a person is typing.
+ *
+ * Written without backticks or dollar-brace, in a raw string, so it reads here
+ * exactly as the browser gets it.
+ */
+export const CLIENT_SCRIPT = String.raw`
+(function () {
+  "use strict";
+  var token = document.body.getAttribute("data-token") || "";
+  var version = document.body.getAttribute("data-version") || "";
+  var main = document.getElementById("main");
+  var nav = document.getElementById("nav");
+  var state = null;
+  var generation = 0;
+  var timers = [];
+  var reasons = {};
+  var openEvents = {};
+  var flash = "";
+
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    var k;
+    if (attrs) {
+      for (k in attrs) {
+        if (!Object.prototype.hasOwnProperty.call(attrs, k)) continue;
+        if (k === "text") el.textContent = String(attrs[k]);
+        else if (k === "on") {
+          for (var ev in attrs.on) el.addEventListener(ev, attrs.on[ev]);
+        } else if (attrs[k] === true) el.setAttribute(k, "");
+        else if (attrs[k] !== false && attrs[k] !== null && attrs[k] !== undefined)
+          el.setAttribute(k, String(attrs[k]));
+      }
+    }
+    for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
+    return el;
+  }
+  function add(el, child) {
+    if (child === null || child === undefined || child === false) return;
+    if (Array.isArray(child)) {
+      for (var i = 0; i < child.length; i++) add(el, child[i]);
+    } else if (typeof child === "string" || typeof child === "number")
+      el.appendChild(document.createTextNode(String(child)));
+    else el.appendChild(child);
+  }
+  function clear(el) {
+    while (el.firstChild) el.removeChild(el.firstChild);
+  }
+  function api(method, path, body) {
+    var opt = { method: method, headers: { "x-aqa-token": token }, cache: "no-store" };
+    if (body !== undefined) {
+      opt.headers["content-type"] = "application/json";
+      opt.body = JSON.stringify(body);
+    }
+    return fetch("/api/" + path, opt).then(function (r) {
+      return r.json().then(function (j) {
+        if (!r.ok) throw new Error(j && j.message ? j.message : "the request failed (" + r.status + ")");
+        return j;
+      });
+    });
+  }
+  function later(fn, ms) {
+    var g = generation;
+    timers.push(
+      setTimeout(function () {
+        if (g === generation) fn();
+      }, ms)
+    );
+  }
+  function status(s) {
+    var word = String(s || "");
+    var cls = word.toLowerCase().replace(/[^a-z]/g, "");
+    return h("span", { class: "status " + cls, text: word });
+  }
+  function message(text, kind) {
+    return h("div", { class: "msg " + (kind || ""), role: kind === "bad" ? "alert" : "status", text: text });
+  }
+  function fail(e) {
+    main.appendChild(message(e && e.message ? e.message : String(e), "bad"));
+  }
+  function when(iso) {
+    if (!iso) return "";
+    var d = new Date(iso);
+    return isNaN(d.getTime()) ? String(iso) : d.toLocaleString();
+  }
+  function short(text, n) {
+    var t = String(text || "");
+    return t.length > n ? t.slice(0, n) + "…" : t;
+  }
+  function count(n) {
+    return Number(n || 0).toLocaleString("en-US");
+  }
+  /** Rebuilds one part of the screen only when what it shows has changed. */
+  function section(key, data, build) {
+    var el = null;
+    for (var i = 0; i < main.children.length; i++)
+      if (main.children[i].getAttribute("data-key") === key) el = main.children[i];
+    if (!el) {
+      el = h("section", { "data-key": key });
+      main.appendChild(el);
+    }
+    var text = JSON.stringify(data === undefined ? null : data);
+    if (el.getAttribute("data-shown") === text) return el;
+    el.setAttribute("data-shown", text);
+    clear(el);
+    add(el, build(data));
+    return el;
+  }
+
+  // ---- navigation ----
+
+  var SCREENS = [
+    ["new", "New run"],
+    ["runs", "Runs"],
+    ["coverage", "Coverage"],
+    ["evaluation", "Evaluation"],
+    ["memory", "Memory"],
+    ["settings", "Settings"]
+  ];
+  function route() {
+    var parts = location.hash.replace(/^#[/]?/, "").split("/");
+    return { name: parts[0] || "runs", id: parts[1] ? decodeURIComponent(parts[1]) : "" };
+  }
+  function drawNav() {
+    var r = route();
+    clear(nav);
+    for (var i = 0; i < SCREENS.length; i++) {
+      var s = SCREENS[i];
+      var current = r.name === s[0] || (s[0] === "runs" && (r.name === "run" || r.name === "launch"));
+      nav.appendChild(h("a", { href: "#/" + s[0], "aria-current": current ? "page" : null, text: s[1] }));
+    }
+    if (state && state.pending > 0) {
+      var a = h("a", { href: "#/waiting", id: "waiting", text: "Waiting for you" });
+      a.appendChild(h("span", { class: "count", text: state.pending }));
+      nav.appendChild(a);
+    }
+    var where = document.getElementById("where");
+    if (state && where) where.textContent = state.workspace + "  ·  attestqa " + version;
+    document.title = (state && state.pending > 0 ? "(" + state.pending + ") " : "") + "attestqa";
+  }
+  function refreshState() {
+    return api("GET", "state").then(function (s) {
+      state = s;
+      drawNav();
+      return s;
+    });
+  }
+  function show() {
+    generation++;
+    for (var i = 0; i < timers.length; i++) clearTimeout(timers[i]);
+    timers = [];
+    clear(main);
+    drawNav();
+    var r = route();
+    var screen = {
+      new: newRun,
+      runs: runs,
+      run: run,
+      launch: launch,
+      waiting: waiting,
+      coverage: coverage,
+      evaluation: evaluation,
+      memory: memory,
+      settings: settings
+    }[r.name];
+    if (!screen) {
+      main.appendChild(message("There is no such screen.", "bad"));
+      return;
+    }
+    try {
+      var p = screen(r.id);
+      if (p && p.catch) p.catch(fail);
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  // ---- New run ----
+
+  function tick(name, value, label, checked, disabled, note) {
+    var input = h("input", { type: "checkbox", name: name, value: value, checked: checked, disabled: disabled });
+    return h(
+      "label",
+      { class: "tick" + (disabled ? " off" : "") },
+      input,
+      h("span", null, label, note ? h("span", { class: "muted", text: " — " + note }) : null)
+    );
+  }
+  function ticked(root, name) {
+    var out = [];
+    var boxes = root.querySelectorAll("input[name=" + name + "]");
+    for (var i = 0; i < boxes.length; i++) if (boxes[i].checked && !boxes[i].disabled) out.push(boxes[i].value);
+    return out;
+  }
+  var SERVER_NOTES = {
+    docs: "search the project's own documents (needs agent.knowledge in the config and an index: aqa index)",
+    memory: "let the run ask what earlier runs observed",
+    synthdata: "example values from the project's schema (needs SYNTHDATA_CLI in .env)",
+    tcg: "the test case generator (needs TCG_URL in .env)"
+  };
+  function newRun() {
+    return Promise.all([api("GET", "settings"), refreshState()]).then(function (got) {
+      var cfg = got[0];
+      var form = h("form", { id: "new-run" });
+      main.appendChild(h("h1", { text: "New run" }));
+      main.appendChild(
+        h("p", {
+          class: "sub",
+          text: "Starts the same run the terminal would: aqa run, with approvals answered on this page."
+        })
+      );
+      if (cfg.problem) main.appendChild(message("The config cannot be read: " + cfg.problem, "bad"));
+      var story = h("input", { type: "text", id: "story", placeholder: "AB#12 or SHOP-12", autocomplete: "off" });
+      var request = h("input", { type: "text", id: "request", autocomplete: "off" });
+      var edited = false;
+      story.addEventListener("input", function () {
+        if (!edited) request.value = story.value.trim() ? "Write and run the tests for story " + story.value.trim() : "";
+      });
+      request.addEventListener("input", function () {
+        edited = true;
+      });
+      add(form, [
+        h("label", { for: "story", text: "Story" }),
+        story,
+        h("p", { class: "muted", text: "It must be in agent.scope.work_items; a run for any other story is refused." }),
+        h("label", { for: "request", text: "Request" }),
+        request
+      ]);
+      var configured = cfg.values ? cfg.values.test_types : [];
+      var kinds = h("fieldset", { class: "card" }, h("legend", { text: "Kinds of test" }));
+      var known = state.kinds || [];
+      for (var i = 0; i < known.length; i++)
+        kinds.appendChild(tick("kind", known[i], known[i], configured.indexOf(known[i]) >= 0, false, ""));
+      var laterKinds = state.kindsLater || [];
+      for (var j = 0; j < laterKinds.length; j++)
+        kinds.appendChild(tick("later", laterKinds[j], laterKinds[j], false, true, "in a later release"));
+      kinds.appendChild(
+        h("p", {
+          class: "muted",
+          text:
+            "Ticked as the config has them. A run with a different set is a different design: the story is designed again and approved again."
+        })
+      );
+      form.appendChild(kinds);
+      var extra = h("fieldset", { class: "card" }, h("legend", { text: "Also give the run" }));
+      var servers = state.extraServers || [];
+      for (var k = 0; k < servers.length; k++)
+        extra.appendChild(tick("server", servers[k], servers[k], false, false, SERVER_NOTES[servers[k]] || ""));
+      form.appendChild(extra);
+      if (cfg.values) {
+        var v = cfg.values;
+        var budget = count(v.steps) + " steps and " + count(v.tokens) + " tokens";
+        if (v.reserve_steps || v.reserve_tokens)
+          budget +=
+            ", of which " + count(v.reserve_steps) + " steps and " + count(v.reserve_tokens) + " tokens are kept for repairs";
+        form.appendChild(
+          h("p", { class: "sub", id: "budget" }, "Budget: " + budget + ". ", h("a", { href: "#/settings", text: "Change" }))
+        );
+      }
+      var wait = h("input", { type: "number", id: "wait", min: 30, max: 86400, value: 1800 });
+      add(form, [
+        h("label", { for: "wait", text: "Wait for each approval (seconds)" }),
+        wait,
+        h("p", { class: "muted", text: "An approval nobody answers in this time counts as denied." })
+      ]);
+      var start = h("button", { type: "submit", class: "primary", text: "Start the run" });
+      form.appendChild(h("div", { class: "row" }, start));
+      var out = h("div");
+      form.appendChild(out);
+      form.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        clear(out);
+        var body = { request: request.value.trim(), approvalTimeoutSeconds: Number(wait.value) };
+        var chosen = ticked(form, "kind");
+        if (JSON.stringify(chosen.slice().sort()) !== JSON.stringify(configured.slice().sort())) body.kinds = chosen;
+        var also = ticked(form, "server");
+        if (also.length > 0) body.extraServers = also;
+        start.disabled = true;
+        api("POST", "launches", body).then(
+          function (l) {
+            location.hash = "#/launch/" + l.launchId;
+          },
+          function (e) {
+            start.disabled = false;
+            out.appendChild(message(e.message, "bad"));
+          }
+        );
+      });
+      main.appendChild(form);
+    });
+  }
+
+  // ---- A run being started ----
+
+  function launch(id) {
+    main.appendChild(h("h1", { text: "Starting the run" }));
+    function poll() {
+      return api("GET", "launches").then(function (r) {
+        var mine = null;
+        for (var i = 0; i < r.launches.length; i++) if (r.launches[i].launchId === id) mine = r.launches[i];
+        if (!mine) {
+          section("gone", 1, function () {
+            return message("This page did not start that run. It may be in the list of runs.", "bad");
+          });
+          return;
+        }
+        if (mine.runId) {
+          location.replace("#/run/" + mine.runId);
+          return;
+        }
+        section("launch", mine, function (l) {
+          return [
+            h("p", { class: "sub", text: l.request }),
+            l.state === "exited"
+              ? message("The run ended before it started (exit code " + l.exitCode + "). What it said is below.", "bad")
+              : h("p", { class: "muted", text: "Connecting to the tracker and the tools…" }),
+            h("pre", { text: l.lines.join("\n") })
+          ];
+        });
+        if (mine.state === "running") later(poll, 1000);
+      });
+    }
+    return poll();
+  }
+
+  // ---- Runs ----
+
+  function runs() {
+    main.appendChild(h("h1", { text: "Runs" }));
+    function poll() {
+      return Promise.all([api("GET", "runs"), refreshState()]).then(function (got) {
+        section("runs", got[0].runs, function (list) {
+          if (list.length === 0)
+            return h(
+              "p",
+              { class: "sub" },
+              "No run has been recorded in " + state.ledgerRoot + " yet. ",
+              h("a", { href: "#/new", text: "Start one" }),
+              "."
+            );
+          var body = h("tbody");
+          for (var i = 0; i < list.length; i++) {
+            var r = list[i];
+            body.appendChild(
+              h(
+                "tr",
+                null,
+                h("td", null, h("a", { href: "#/run/" + r.runId, text: when(r.startedAt) || r.runId })),
+                h("td", null, status(r.status), r.waiting > 0 && r.status === "running" ? [" ", status("waiting")] : null),
+                h("td", { text: r.request }),
+                h("td", { text: count(r.events) })
+              )
+            );
+          }
+          return h(
+            "div",
+            { class: "scroll" },
+            h(
+              "table",
+              null,
+              h(
+                "thead",
+                null,
+                h("tr", null, h("th", { text: "Started" }), h("th", { text: "Status" }), h("th", { text: "Request" }), h("th", { text: "Events" }))
+              ),
+              body
+            )
+          );
+        });
+        later(poll, 5000);
+      });
+    }
+    return poll();
+  }
+
+  function waiting() {
+    return api("GET", "approvals").then(function (r) {
+      if (r.approvals.length > 0) location.replace("#/run/" + r.approvals[0].runId);
+      else location.replace("#/runs");
+    });
+  }
+
+  // ---- One run, and its approvals ----
+
+  function approvalCard(a, redraw) {
+    var card = h("div", { class: "card wait", "data-approval": a.approvalId });
+    card.appendChild(h("h3", { text: "Your approval is needed" }));
+    card.appendChild(h("p", { text: a.summary }));
+    if (a.note) card.appendChild(h("pre", { text: a.note }));
+    for (var i = 0; i < a.calls.length; i++) {
+      var c = a.calls[i];
+      card.appendChild(
+        h("details", null, h("summary", { class: "mono", text: c.toolName }), h("pre", { text: JSON.stringify(c.args, null, 2) }))
+      );
+    }
+    var reason = h("textarea", { id: "reason-" + a.approvalId, placeholder: "Say why, so the run and later runs can read it" });
+    reason.value = reasons[a.approvalId] || "";
+    reason.addEventListener("input", function () {
+      reasons[a.approvalId] = reason.value;
+    });
+    var out = h("div");
+    function answer(decision) {
+      return function () {
+        approve.disabled = true;
+        deny.disabled = true;
+        api("POST", "runs/" + a.runId + "/approvals/" + a.approvalId, {
+          decision: decision,
+          reason: decision === "denied" ? reason.value : undefined
+        }).then(
+          function () {
+            delete reasons[a.approvalId];
+            refreshState();
+            redraw();
+          },
+          function (e) {
+            approve.disabled = false;
+            deny.disabled = false;
+            clear(out);
+            out.appendChild(message(e.message, "bad"));
+          }
+        );
+      };
+    }
+    var approve = h("button", { type: "button", class: "primary", text: "Approve", on: { click: answer("approved") } });
+    var deny = h("button", { type: "button", class: "deny", text: "Deny", on: { click: answer("denied") } });
+    add(card, [
+      h("label", { for: "reason-" + a.approvalId, text: "Reason for a denial (optional)" }),
+      reason,
+      h("div", { class: "row" }, approve, deny),
+      out
+    ]);
+    return card;
+  }
+
+  function run(id) {
+    var lastCount = 0;
+    function poll() {
+      return Promise.all([api("GET", "runs/" + encodeURIComponent(id)), refreshState()]).then(function (got) {
+        var v = got[0];
+        section("head", [v.request, v.status, v.project || null], function () {
+          var where = "";
+          if (v.project && v.project.commit)
+            where = "  ·  project at " + String(v.project.commit).slice(0, 7) + (v.project.dirty ? ", with uncommitted changes" : "");
+          return [
+            h("h1", { text: v.request || v.runId }),
+            h("p", { class: "sub" }, status(v.status), "  ", h("span", { class: "mono", text: v.runId }), "  ·  " + when(v.startedAt) + where)
+          ];
+        });
+        var mine = null;
+        for (var i = 0; i < state.launches.length; i++) if (state.launches[i].runId === id) mine = state.launches[i];
+        section("mine", mine ? [mine.state, mine.exitCode] : null, function () {
+          if (!mine || mine.state !== "running") return null;
+          return h(
+            "div",
+            { class: "row" },
+            h("button", {
+              type: "button",
+              text: "Stop this run",
+              on: {
+                click: function () {
+                  api("POST", "launches/" + mine.launchId + "/cancel", {}).then(poll, fail);
+                }
+              }
+            }),
+            h("span", { class: "muted", text: "Started from this page." })
+          );
+        });
+        var open = [];
+        var answered = [];
+        for (var j = 0; j < v.approvals.length; j++) (v.approvals[j].decision === null ? open : answered).push(v.approvals[j]);
+        section("approvals", [open, v.status], function () {
+          if (open.length === 0) return null;
+          if (v.status !== "running")
+            return h("p", { class: "muted", text: open.length + " approval(s) were never answered; the run has ended." });
+          var out = [];
+          for (var k = 0; k < open.length; k++) out.push(approvalCard(open[k], poll));
+          return out;
+        });
+        section("tiles", v.stats, function (s) {
+          function tile(n, label) {
+            return h("div", { class: "tile" }, h("b", { text: count(n) }), h("span", { text: label }));
+          }
+          return h(
+            "div",
+            { class: "tiles" },
+            tile(s.inferences, "model turns"),
+            tile(s.calls, "tool calls"),
+            tile(s.refusals, "refused by a rule"),
+            tile(s.approvals, "approvals"),
+            tile(s.inputTokens + s.outputTokens, "tokens"),
+            tile(Math.round(s.wallMs / 60000), "minutes")
+          );
+        });
+        section("stages", v.stages, function (lines) {
+          if (lines.length === 0) return null;
+          return [h("h2", { text: "Stages" }), h("pre", { id: "stages", text: lines.join("\n") })];
+        });
+        section("answered", answered, function (list) {
+          if (list.length === 0) return null;
+          var ul = h("ul");
+          for (var k = 0; k < list.length; k++) {
+            var a = list[k];
+            ul.appendChild(
+              h(
+                "li",
+                null,
+                status(a.decision),
+                " " + short(a.summary, 240) + " — " + (a.by || "") + (a.at ? ", " + when(a.at) : "") + (a.reason ? ": " + a.reason : "")
+              )
+            );
+          }
+          return [h("h2", { text: "Approvals answered" }), ul];
+        });
+        var holder = section("events", 1, function () {
+          return [
+            h("h2", { text: "Everything the run recorded" }),
+            h("p", { class: "muted", text: "Each line is one ledger event. Select a line to see the event itself." }),
+            h("ul", { class: "events", id: "events" })
+          ];
+        });
+        var ul = holder.querySelector("ul");
+        for (var n = lastCount; n < v.lines.length; n++) ul.appendChild(eventLine(id, v.lines[n]));
+        lastCount = v.lines.length;
+        if (v.status === "running") later(poll, 2000);
+      });
+    }
+    return poll();
+  }
+  function eventLine(runId, line) {
+    var li = h("li");
+    var key = runId + "#" + line.eventId;
+    var box = null;
+    function toggle() {
+      if (box) {
+        li.removeChild(box);
+        box = null;
+        delete openEvents[key];
+        button.setAttribute("aria-expanded", "false");
+        return;
+      }
+      box = h("pre", { text: "Loading…" });
+      li.appendChild(box);
+      openEvents[key] = true;
+      button.setAttribute("aria-expanded", "true");
+      var target = box;
+      api("GET", "runs/" + encodeURIComponent(runId) + "/events/" + line.eventId).then(
+        function (e) {
+          target.textContent = JSON.stringify(e, null, 2);
+        },
+        function (e) {
+          target.textContent = e.message;
+        }
+      );
+    }
+    var button = h(
+      "button",
+      { type: "button", "aria-expanded": "false", on: { click: toggle } },
+      h("span", { class: "n", text: "#" + line.eventId }),
+      h("span", { text: line.text })
+    );
+    li.appendChild(button);
+    return li;
+  }
+
+  // ---- Coverage ----
+
+  function coverage() {
+    main.appendChild(h("h1", { text: "Coverage" }));
+    main.appendChild(
+      h("p", {
+        class: "sub",
+        text: "For each story: what its approved test design asked for, the test that implements each item, and its last recorded result."
+      })
+    );
+    return api("GET", "coverage").then(function (r) {
+      if (r.stories.length === 0) {
+        main.appendChild(h("p", { class: "sub", text: "No run has an approved test design yet." }));
+        return;
+      }
+      for (var i = 0; i < r.stories.length; i++) {
+        var s = r.stories[i];
+        var card = h("div", { class: "card" });
+        card.appendChild(h("h2", { text: "Story " + s.story + (s.title ? " — " + s.title : "") }));
+        if (s.designRun)
+          card.appendChild(h("p", { class: "muted" }, "Design approved in run ", h("a", { href: "#/run/" + s.designRun, text: s.designRun })));
+        var body = h("tbody");
+        for (var j = 0; j < s.items.length; j++) {
+          var it = s.items[j];
+          body.appendChild(
+            h(
+              "tr",
+              null,
+              h("td", { class: "mono", text: it.id }),
+              h("td", { text: it.covers }),
+              h("td", { text: it.type + " / " + it.technique }),
+              h("td", { text: it.test ? it.test.title : it.scenario ? it.scenario.title : "" }),
+              h(
+                "td",
+                null,
+                it.result ? h("a", { href: "#/run/" + it.result.runId, text: it.result.status }) : ""
+              ),
+              h("td", null, status(it.state))
+            )
+          );
+        }
+        card.appendChild(
+          h(
+            "div",
+            { class: "scroll" },
+            h(
+              "table",
+              null,
+              h(
+                "thead",
+                null,
+                h(
+                  "tr",
+                  null,
+                  h("th", { text: "Item" }),
+                  h("th", { text: "Covers" }),
+                  h("th", { text: "Kind / technique" }),
+                  h("th", { text: "Test" }),
+                  h("th", { text: "Last result" }),
+                  h("th", { text: "State" })
+                )
+              ),
+              body
+            )
+          )
+        );
+        if (s.uncoveredCriteria.length > 0)
+          card.appendChild(h("p", null, status("missing"), " No test covers: " + s.uncoveredCriteria.join(", ")));
+        if (s.outsideDesign.length > 0)
+          card.appendChild(h("p", { class: "sub", text: "Scenarios outside the approved design: " + s.outsideDesign.join("; ") }));
+        for (var k = 0; k < s.bugs.length; k++)
+          card.appendChild(h("p", { class: "sub", text: "Bug " + s.bugs[k].id + " (" + s.bugs[k].state + "): " + s.bugs[k].title }));
+        main.appendChild(card);
+      }
+    });
+  }
+
+  // ---- Evaluation ----
+
+  function evaluation() {
+    main.appendChild(h("h1", { text: "Evaluation" }));
+    return api("GET", "eval").then(function (r) {
+      if (!r.found) {
+        main.appendChild(
+          h("p", {
+            class: "sub",
+            text: "There is no evaluation result yet. aqa eval scores recorded runs against a gold file and writes eval.json; this screen shows it."
+          })
+        );
+        main.appendChild(h("pre", { text: "aqa eval --gold gold.json --ledger " + state.ledgerRoot }));
+        return;
+      }
+      main.appendChild(h("p", { class: "muted", text: "From " + r.file }));
+      main.appendChild(h("iframe", { src: "/eval", title: "Evaluation result", sandbox: "allow-scripts" }));
+    });
+  }
+
+  // ---- Memory ----
+
+  var KIND_TITLES = {
+    "flaky-test": "Tests whose result changed with nothing changed",
+    "story-tests": "The tests each story had when its suite was last green",
+    "repair-worked": "Repairs after which the test passed",
+    "repair-denied": "Repairs a person denied"
+  };
+  function memory() {
+    main.appendChild(h("h1", { text: "Memory" }));
+    main.appendChild(
+      h("p", {
+        class: "sub",
+        text:
+          "What earlier runs observed, worked out from their ledgers each time this screen opens. No rule reads these; a run can ask for them only when it is started with memory."
+      })
+    );
+    return api("GET", "memory").then(function (m) {
+      main.appendChild(h("p", { class: "muted", text: m.facts.length + " fact(s) from " + m.runsRead + " run(s)." }));
+      var kinds = [];
+      var byKind = {};
+      for (var i = 0; i < m.facts.length; i++) {
+        var f = m.facts[i];
+        if (!byKind[f.kind]) {
+          byKind[f.kind] = [];
+          kinds.push(f.kind);
+        }
+        byKind[f.kind].push(f);
+      }
+      for (var k = 0; k < kinds.length; k++) {
+        main.appendChild(h("h2", { text: KIND_TITLES[kinds[k]] || kinds[k] }));
+        var list = byKind[kinds[k]];
+        for (var j = 0; j < list.length; j++) {
+          var fact = list[j];
+          var links = [];
+          for (var n = 0; n < fact.runs.length; n++) {
+            if (n > 0) links.push(", ");
+            links.push(h("a", { href: "#/run/" + fact.runs[n], text: fact.runs[n] }));
+          }
+          main.appendChild(
+            h(
+              "div",
+              { class: "card" },
+              h("p", { text: fact.says }),
+              h("p", { class: "sub", text: "Confirmed by " + fact.confirmedBy + "." }),
+              h("p", { class: "muted" }, "Learned from ", links),
+              h("details", null, h("summary", { text: "The ledger events behind it" }), h("pre", { text: fact.key + "\n" + fact.learnedFrom.join("\n") }))
+            )
+          );
+        }
+      }
+    });
+  }
+
+  // ---- Settings ----
+
+  function settings() {
+    main.appendChild(h("h1", { text: "Settings" }));
+    return Promise.all([api("GET", "settings"), refreshState()]).then(function (got) {
+      var cfg = got[0];
+      if (cfg.problem) {
+        main.appendChild(message("The config cannot be read: " + cfg.problem, "bad"));
+        return;
+      }
+      var v = cfg.values;
+      if (flash) main.appendChild(message(flash, "ok"));
+      flash = "";
+      main.appendChild(h("p", { class: "sub" }, "These are written to ", h("span", { class: "mono", text: cfg.file }), "."));
+      main.appendChild(
+        h("p", {
+          class: "muted",
+          text: "Keys and passwords are not here and are never read by this page: they stay in the project's .env file."
+        })
+      );
+      var form = h("form", { id: "settings" });
+      var kinds = h("fieldset", { class: "card" }, h("legend", { text: "Kinds of test a design must cover" }));
+      for (var i = 0; i < cfg.kinds.length; i++)
+        kinds.appendChild(tick("kind", cfg.kinds[i], cfg.kinds[i], v.test_types.indexOf(cfg.kinds[i]) >= 0, false, ""));
+      var laterKinds = state.kindsLater || [];
+      for (var j = 0; j < laterKinds.length; j++)
+        kinds.appendChild(tick("later", laterKinds[j], laterKinds[j], false, true, "in a later release"));
+      form.appendChild(kinds);
+      function number(id, label, value, note) {
+        var input = h("input", { type: "number", id: id, min: 0, step: 1, value: value });
+        return [h("label", { for: id, text: label }), input, note ? h("p", { class: "muted", text: note }) : null];
+      }
+      var budget = h("fieldset", { class: "card" }, h("legend", { text: "Budget of one run" }));
+      add(budget, [
+        number("steps", "Steps (model turns)", v.steps, ""),
+        number("tokens", "Tokens", v.tokens, ""),
+        number("reserve_steps", "Steps kept for repairs", v.reserve_steps, "The other stages stop this many steps short, so a broken locator still has turns to be repaired in. 0 keeps none."),
+        number("reserve_tokens", "Tokens kept for repairs", v.reserve_tokens, "")
+      ]);
+      form.appendChild(budget);
+      var approvals = h("fieldset", { class: "card" }, h("legend", { text: "What a person approves" }));
+      approvals.appendChild(tick("approve_execution", "1", "Ask before the suite is run", v.approve_execution, false, ""));
+      var repairs = h("select", { id: "approve_repairs" });
+      var modes = [
+        ["off", "Never ask about a locator repair"],
+        ["on-disagreement", "Ask when the repair and the page disagree"],
+        ["always", "Ask about every locator repair"]
+      ];
+      for (var m = 0; m < modes.length; m++)
+        repairs.appendChild(h("option", { value: modes[m][0], selected: v.approve_repairs === modes[m][0], text: modes[m][1] }));
+      add(approvals, [h("label", { for: "approve_repairs", text: "Locator repairs" }), repairs]);
+      form.appendChild(approvals);
+      var agents = h("fieldset", { class: "card" }, h("legend", { text: "Agents" }));
+      agents.appendChild(
+        tick(
+          "agents_split",
+          "1",
+          "Divide the work among several agents",
+          v.agents_split,
+          false,
+          "Off: one agent does the work, and a repair agent mends a broken locator. On: author, implement, execute and defect agents each have their own tools and steps, chosen from the run's record. Not yet tried with a paid model; try it on one story first."
+        )
+      );
+      form.appendChild(agents);
+      var review = h("button", { type: "submit", class: "primary", text: "Review the change" });
+      form.appendChild(h("div", { class: "row" }, review));
+      var out = h("div", { id: "change" });
+      form.appendChild(out);
+      function wanted() {
+        function n(id) {
+          var el = document.getElementById(id);
+          return el.value.trim() === "" ? NaN : Number(el.value);
+        }
+        return {
+          test_types: ticked(form, "kind"),
+          steps: n("steps"),
+          tokens: n("tokens"),
+          reserve_steps: n("reserve_steps"),
+          reserve_tokens: n("reserve_tokens"),
+          approve_execution: ticked(form, "approve_execution").length > 0,
+          approve_repairs: repairs.value,
+          agents_split: ticked(form, "agents_split").length > 0
+        };
+      }
+      form.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        clear(out);
+        var values = wanted();
+        api("POST", "settings/preview", { values: values }).then(
+          function (r) {
+            if (r.changes.length === 0) {
+              out.appendChild(message("Nothing would change.", ""));
+              return;
+            }
+            var diff = h("div", { class: "diff mono", id: "diff" });
+            for (var i = 0; i < r.changes.length; i++)
+              diff.appendChild(
+                h("div", { class: r.changes[i].sign === "+" ? "add" : "del", text: r.changes[i].sign + " " + r.changes[i].line })
+              );
+            var save = h("button", { type: "button", class: "primary", text: "Save to the config file" });
+            save.addEventListener("click", function () {
+              save.disabled = true;
+              api("POST", "settings/save", { values: values, hash: cfg.hash }).then(
+                function () {
+                  flash = "Saved. The next run uses it.";
+                  show();
+                },
+                function (e) {
+                  save.disabled = false;
+                  out.appendChild(message(e.message, "bad"));
+                }
+              );
+            });
+            add(out, [h("h3", { text: "This is what would change in the file" }), diff, h("div", { class: "row" }, save)]);
+          },
+          function (e) {
+            out.appendChild(message(e.message, "bad"));
+          }
+        );
+      });
+      main.appendChild(form);
+      main.appendChild(h("h2", { text: "Set in the file, shown here" }));
+      main.appendChild(
+        h(
+          "div",
+          { class: "card" },
+          h("p", { text: "Model: " + cfg.model }),
+          h("p", { text: "Stories in scope: " + (cfg.scope.work_items.join(", ") || "none") }),
+          h("p", { text: "Application addresses: " + (cfg.scope.urls.join(", ") || "none") }),
+          h("p", { text: "Project documents: " + (cfg.knowledge.join(", ") || "none") })
+        )
+      );
+      main.appendChild(h("details", null, h("summary", { text: "The file as it is" }), h("pre", { text: cfg.text })));
+    });
+  }
+
+  window.addEventListener("hashchange", show);
+  refreshState().then(show, function (e) {
+    clear(main);
+    fail(e);
+  });
+  setInterval(function () {
+    refreshState().catch(function () {});
+  }, 5000);
+})();
+`;

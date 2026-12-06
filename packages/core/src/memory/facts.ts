@@ -26,6 +26,7 @@
  * support is seen before anything depends on it.
  */
 
+import { isFullRun } from "../runtime/rerun.js";
 import { fileTextFromEvents, scenarioStoryTags } from "../design/test-design.js";
 import { deniedRepairs, isRepairEdit, repairEvidence } from "../heal/repair-approval.js";
 import { projectState } from "../runtime/project-version.js";
@@ -33,7 +34,7 @@ import type { AnyRunEvent } from "../types.js";
 import { asArray, asRecord, completedCalls, type CallRecord } from "../verify/evidence.js";
 
 /** Raised when a rule below changes what a fact means; recorded in the manifest. */
-export const FACTS_VERSION = 2;
+export const FACTS_VERSION = 3;
 
 export type FactKind = "flaky-test" | "story-tests" | "repair-worked" | "repair-denied";
 
@@ -101,7 +102,7 @@ const testKey = (file: string, title: string): string => `${file}::${title}`;
 function changesNothing(c: CallRecord): boolean {
   if (c.toolName === "fs.read_file" || c.toolName === "fs.list_dir") return true;
   if (c.toolName === "bdd2pw.analyze" || c.toolName === "pw.run_tests") return true;
-  return ["aqa", "ado", "jira", "docs"].includes(c.server);
+  return ["aqa", "ado", "jira", "docs", "memory"].includes(c.server);
 }
 
 /**
@@ -275,7 +276,7 @@ function untouched(run: RunLedger, calls: CallRecord[], obs: number[]): Untouche
  * "The same version" is the workspace's tree in the commit (the commit itself
  * when the tree is not known) and the hash of the uncommitted files the run
  * recorded when it started (`runtime/project-version.ts`). A run recorded
- * before 2.7.0 has neither, and is never compared. What is not known is the
+ * before 3.0.0 has neither, and is never compared. What is not known is the
  * application: it may have been deployed anew between the two runs. So this
  * is its own, weaker, confirmation, and a fact one run already showed by
  * itself keeps the stronger one.
@@ -324,7 +325,9 @@ function flakyAcrossRuns(runs: readonly Untouched[], out: Facts): void {
 function storyTests(run: RunLedger, calls: CallRecord[], obs: number[], out: Facts): void {
   let final: SuiteRun | undefined;
   calls.forEach((c, i) => {
-    if (c.toolName !== "pw.run_tests") return;
+    // A filtered run (grep, a shard, one project) holds part of the suite:
+    // green there is not the suite green, and its tests are not the story's.
+    if (c.toolName !== "pw.run_tests" || !isFullRun(c.args)) return;
     final = suiteRun(c, obs[i] ?? c.eventId) ?? final;
   });
   if (!final?.green) return;
@@ -465,7 +468,9 @@ function repairsDenied(run: RunLedger, out: Facts): void {
     const all = deniedRepairs(run.events.slice(0, i + 1));
     const fresh = all.slice(known);
     known = all.length;
-    if ((e.payload as { decision?: string }).decision !== "denied") return;
+    const answer = e.payload as { decision?: string; by?: string };
+    // Nobody answered: the approver writes that as denied, by "timeout".
+    if (answer.decision !== "denied" || answer.by === "timeout") return;
     for (const d of fresh) {
       if (!d.selector) continue;
       out.add(

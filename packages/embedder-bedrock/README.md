@@ -4,9 +4,9 @@ An [attestqa](https://www.npmjs.com/package/attestqa) embedder plug-in: it turns
 text into vectors with **Amazon Titan Text Embeddings v2** on Amazon Bedrock,
 authenticated by the AWS credential chain. No API key is stored.
 
-**Status: 0.1.0, ahead of the release that uses it.** attestqa loads embedder
-plug-ins from version 2.7.0. With an earlier attestqa, installing this package
-changes nothing: document search stays keyword search.
+**Status: 0.1.0, ahead of the release that uses it.** No released attestqa
+loads an embedder plug-in yet, and 3.0.0 does not either. Until one does,
+installing this package changes nothing: document search stays keyword search.
 
 ## What it is for
 
