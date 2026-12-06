@@ -53,7 +53,7 @@ src/
     manifest.ts       DEFAULT_MANIFEST — the governance classification table
     servers.ts        azureDevOpsServer(), playwrightServer()
     discover.ts       buildReport for `aqa discover`
-    adapters/         fs, bdd2pw, pw, tcg, synthdata, docs, summary, process
+    adapters/         fs, bdd2pw, pw, tcg, synthdata, docs, memory, summary, process
   knowledge/
     passages.ts       a document cut into passages; the passage id
     bm25.ts           keyword ranking (BM25), tokeniser, query stop words
@@ -283,13 +283,14 @@ A `ToolClient` is anything with `listTools()` and `call(server, name, args)`. Tw
 
 | server      | tools                                 | notes                                                   |
 | ----------- | ------------------------------------- | ------------------------------------------------------- |
-| `fs`        | `read_file`, `list_dir`, `write_file` | every path resolves under the workspace root            |
+| `fs`        | `read_file`, `list_dir`, `write_file` | every path resolves under the workspace root; a write inside the `--ledger` folder is refused (2.7.0) |
 | `bdd2pw`    | `parse`, `to_spec`                    | Gherkin → Playwright skeleton (`fixme` + TODOs)         |
 | `pw`        | `list_tests`, `run_tests`             | shells out to `npx playwright test --reporter=json`     |
 | `tcg`       | `generate_cases`                      | POSTs to `TCG_URL`; the one adapter that leaves the box |
 | `synthdata` | `generate`                            | opt-in via `SYNTHDATA_CMD` (the project's own generator) |
 | `synthdata` | `examples`                            | opt-in via `SYNTHDATA_CLI` (the synthdata CLI, `auto` mode) |
 | `docs`      | `search`                              | opt-in via `agent.knowledge.paths` and `--servers …,docs`; reads the index `aqa index` built |
+| `memory`    | `recall`                              | opt-in via `--servers …,memory`; reads the ledgers of earlier runs and returns the facts they support about a test, a locator or a story. Policy class `read`. No tool writes a fact |
 | `aqa`       | `run_summary`                         | counts this run's report from the ledger                |
 
 `pw.run_tests` returns `{ passed, failed, skipped, flaky, green, failures[], exitCode }`. Note that
@@ -380,8 +381,11 @@ the other two files — an index whose files do not match its manifest is refuse
 version, the attestqa version, the build time, the runs read, a count per kind and a hash of
 `facts.jsonl`). `learnedFrom` holds references of the form `ledger://<runId>/<eventId>`. The file
 is a cache: the same ledgers rebuild it byte for byte, and it holds no time of its own. New in
-2.7.0 and additive; nothing in a run reads it in this change. `aqa memory` exits 0, or 1 with the
-reason.
+2.7.0 and additive. No run reads the file: `memory.recall` projects the same facts from the
+ledgers when it is first called in a run, leaving that run's own ledger out, and its result
+(`notice`, `asked`, `factsVersion`, `runsRead`, `found`, `notShown?`, `facts[]`, `message?`; each
+fact `key`, `kind`, `says`, `confirmedBy`, `lastSeen?`, `runs`, `learnedFrom`, `tests?`) is
+recorded in the observation like any tool result. `aqa memory` exits 0, or 1 with the reason.
 
 The `request` event's optional fields. `versions` names what made the run: `attestqa`, its
 `commit`, and `bdd2pw` when it is installed. `project` (2.7.0, additive) names what the run was
