@@ -182,7 +182,11 @@ describe("an Azure DevOps bug carries the failing test's evidence", () => {
     fields: [{ name: "System.Title", value: "AC-2: Remove leaves the item in the cart" }],
   };
 
-  function setup(opts: { upload?: number; link?: number } = {}) {
+  function setup(
+    opts: { upload?: number; link?: number; parent?: "none" | "there" | "refused" } = {},
+  ) {
+    // What was asked about the bug's parent: the read, and the link when one is added.
+    const parentCalls: Array<{ method: string; url: string; body?: unknown }> = [];
     const ws = mkdtempSync(join(tmpdir(), "aqa-adoev-"));
     const dir = join(ws, "test-results", "cart");
     mkdirSync(dir, { recursive: true });
@@ -222,11 +226,36 @@ describe("an Azure DevOps bug carries the failing test's evidence", () => {
     const sent: Array<{ url: string; method: string; type: string; body: unknown }> = [];
     const tools = new AdoBugEvidence(inner, CONN, ws, {
       fetch: async (url, init) => {
+        const text = typeof init.body === "string" ? init.body : "";
+        if (init.method === "GET" || text.includes("Hierarchy-Reverse")) {
+          parentCalls.push({
+            method: init.method,
+            url,
+            ...(text ? { body: JSON.parse(text) } : {}),
+          });
+          const refused = init.method === "PATCH" && opts.parent === "refused";
+          return {
+            ok: !refused,
+            status: refused ? 403 : 200,
+            json: async () => ({
+              id: 412,
+              relations:
+                opts.parent === "there"
+                  ? [
+                      {
+                        rel: "System.LinkTypes.Hierarchy-Reverse",
+                        url: "https://dev.azure.com/acme/_apis/wit/workItems/195",
+                      },
+                    ]
+                  : [],
+            }),
+          };
+        }
         sent.push({
           url,
           method: init.method,
           type: init.headers["content-type"] ?? "",
-          body: typeof init.body === "string" ? JSON.parse(init.body) : init.body.length,
+          body: text ? JSON.parse(text) : (init.body as Uint8Array).length,
         });
         const status = init.method === "POST" ? (opts.upload ?? 201) : (opts.link ?? 200);
         return {
@@ -239,7 +268,7 @@ describe("an Azure DevOps bug carries the failing test's evidence", () => {
         };
       },
     });
-    return { tools, seen, sent, dir, outside };
+    return { tools, seen, sent, dir, outside, parentCalls };
   }
 
   it("uploads the screenshot, video and trace of that bug's test and links them to the new bug", async () => {
@@ -248,7 +277,13 @@ describe("an Azure DevOps bug carries the failing test's evidence", () => {
     const r = await tools.call("ado", "wit_work_item_write", BUG_ARGS);
     // The call the person approved went out unchanged.
     expect(seen[1]?.args).toEqual(BUG_ARGS);
-    expect(r.result).toEqual({ id: 412, url: "https://dev.azure.com/x/412", attached: 3 });
+    expect(r.result).toEqual({
+      id: 412,
+      url: "https://dev.azure.com/x/412",
+      parent: "195",
+      parentLink: "added",
+      attached: 3,
+    });
     expect(
       sent.map((s) => `${s.method} ${s.url.replace("https://dev.azure.com/acme/", "")}`),
     ).toEqual([
@@ -293,14 +328,71 @@ describe("an Azure DevOps bug carries the failing test's evidence", () => {
   });
 
   it("leaves every other call alone: no full run yet, a filtered run, a write that is not a new bug", async () => {
-    const { tools, sent } = setup();
+    const { tools, sent, parentCalls } = setup();
     const before = await tools.call("ado", "wit_work_item_write", BUG_ARGS);
-    expect(before.result).toEqual({ id: 412, url: "https://dev.azure.com/x/412" });
+    // No evidence yet, but the bug is still put under its story.
+    expect(before.result).toEqual({
+      id: 412,
+      url: "https://dev.azure.com/x/412",
+      parent: "195",
+      parentLink: "added",
+    });
     await tools.call("pw", "run_tests", { grep: "AC-2" });
     await tools.call("ado", "wit_work_item_write", BUG_ARGS);
     await tools.call("pw", "run_tests", {});
+    const asked = parentCalls.length;
     await tools.call("ado", "wit_work_item_write", { ...BUG_ARGS, workItemType: "Task" });
     await tools.call("ado", "wit_add_work_item_comment", { workItemId: 195, text: "x" });
     expect(sent).toEqual([]);
+    expect(parentCalls.length).toBe(asked);
+  });
+
+  // Run 20261207T222426Z-a12ce30f: bug #210 was created with parentId 205 and
+  // had no link to the story; the server made none.
+  it("a bug the server created with no parent is linked under the story the call named", async () => {
+    const { tools, parentCalls } = setup({ parent: "none" });
+    const r = await tools.call("ado", "wit_work_item_write", BUG_ARGS);
+    expect(r.result).toMatchObject({ parent: "195", parentLink: "added" });
+    expect(
+      parentCalls.map((c) => `${c.method} ${c.url.replace("https://dev.azure.com/acme/", "")}`),
+    ).toEqual([
+      "GET Shop%20Web/_apis/wit/workitems/412?$expand=relations&api-version=7.1",
+      "PATCH Shop%20Web/_apis/wit/workitems/412?api-version=7.1",
+    ]);
+    expect(parentCalls[1]?.body).toEqual([
+      {
+        op: "add",
+        path: "/relations/-",
+        value: {
+          rel: "System.LinkTypes.Hierarchy-Reverse",
+          url: "https://dev.azure.com/acme/_apis/wit/workItems/195",
+        },
+      },
+    ]);
+  });
+
+  it("a bug that already has its parent is not linked twice", async () => {
+    const { tools, parentCalls } = setup({ parent: "there" });
+    const r = await tools.call("ado", "wit_work_item_write", BUG_ARGS);
+    expect(r.result).toMatchObject({ parent: "195", parentLink: "already there" });
+    expect(parentCalls.map((c) => c.method)).toEqual(["GET"]);
+  });
+
+  it("a refused link does not fail the bug; the result says it must be linked by hand", async () => {
+    const { tools } = setup({ parent: "refused" });
+    const r = await tools.call("ado", "wit_work_item_write", BUG_ARGS);
+    expect(r.ok).toBe(true);
+    expect((r.result as { parentNote: string }).parentNote).toBe(
+      "the bug is not linked under story 195 (Azure DevOps refused the link (403)); link it by hand",
+    );
+  });
+
+  it("a bug created with no story named is left as it is", async () => {
+    const { tools, parentCalls } = setup();
+    const noParent: Record<string, unknown> = { ...BUG_ARGS };
+    delete noParent["parentId"];
+    const r = await tools.call("ado", "wit_work_item_write", noParent);
+    expect(r.result).toEqual({ id: 412, url: "https://dev.azure.com/x/412" });
+    expect(parentCalls).toEqual([]);
   });
 });

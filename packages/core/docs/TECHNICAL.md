@@ -540,7 +540,11 @@ page's token.
 
 **Bugs (3.1.0).** `src/mcp/adapters/ado-evidence.ts` (`AdoBugEvidence`) stands in front of the
 tools of a run that uses Azure DevOps. It remembers the result of the last full `pw.run_tests`,
-and after `ado.wit_work_item_write` has created a Bug it uploads that bug's failing test's
+and after `ado.wit_work_item_write` has created a Bug it first puts the bug under its story:
+the call names the story as `parentId`, the server makes no link from that, so the new work
+item is read with its relations and, if it has no parent, given a
+`System.LinkTypes.Hierarchy-Reverse` link to that story (result: `parent`, `parentLink`; a
+refusal is `parentNote` and does not fail the bug). It then uploads that bug's failing test's
 screenshot, video and trace (`_apis/wit/attachments`) and links each to the new work item
 (`AttachedFile`). The call a person approved is sent unchanged; the files are chosen as the
 settlement chooses them for Jira (`evidenceFor`), must be inside the workspace and be a picture,
