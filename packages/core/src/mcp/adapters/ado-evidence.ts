@@ -1,5 +1,13 @@
 /**
- * A bug filed in Azure DevOps carries the failing test's evidence (3.1.0).
+ * A bug filed in Azure DevOps is under its story and carries the failing
+ * test's evidence (3.1.0).
+ *
+ * Under its story: the create call names the story as `parentId`, and the
+ * approval says "under story N". Run 20261207T222426Z-a12ce30f (story 205):
+ * bug #210 was created by that call and had no link to the story at all; the
+ * Microsoft server took the argument and made no link. So after the bug is
+ * created this reads it back, and where it has no parent it adds the link the
+ * approved call asked for.
  *
  * The Azure DevOps server is Microsoft's and has no call that attaches a file,
  * so until now only a Jira bug carried its screenshot. This sits in front of
@@ -35,7 +43,7 @@ export interface AdoConnection {
 
 type Upload = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body: Uint8Array | string },
+  init: { method: string; headers: Record<string, string>; body?: Uint8Array | string },
 ) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
 
 export interface AdoEvidenceOptions {
@@ -68,7 +76,10 @@ export class AdoBugEvidence implements ToolClient {
     if (!out.ok || toolName !== ADO_BUG_TOOL || !isBugCreate({ toolName, args })) return out;
     const result = asRecord(out.result);
     const id = result?.["id"];
-    if (!result || (typeof id !== "number" && typeof id !== "string") || !this.lastFull) return out;
+    if (!result || (typeof id !== "number" && typeof id !== "string")) return out;
+    const parent = await this.underStory(String(id), args["parentId"]);
+    const withParent = parent ? { ...out, result: { ...result, ...parent } } : out;
+    if (!this.lastFull) return withParent;
     const failing = asArray(this.lastFull["failures"])
       .map((f) => asRecord(f)?.["title"])
       .filter((t): t is string => typeof t === "string");
@@ -77,12 +88,80 @@ export class AdoBugEvidence implements ToolClient {
       failing,
       failureEvidence(this.lastFull),
     );
-    if (files.length === 0) return out;
+    if (files.length === 0) return withParent;
     const { attached, skipped } = await this.attach(String(id), files);
     return {
       ...out,
-      result: { ...result, attached, ...(skipped.length > 0 ? { notAttached: skipped } : {}) },
+      result: {
+        ...result,
+        ...(parent ?? {}),
+        attached,
+        ...(skipped.length > 0 ? { notAttached: skipped } : {}),
+      },
     };
+  }
+
+  /**
+   * The bug's link to the story it was created for: left alone when the bug
+   * already has a parent, added when it has none. A failure here does not fail
+   * the bug; the result says the link is missing.
+   */
+  private async underStory(
+    id: string,
+    parentId: unknown,
+  ): Promise<
+    { parent: string; parentLink: "already there" | "added" } | { parentNote: string } | undefined
+  > {
+    const parent =
+      typeof parentId === "number" || (typeof parentId === "string" && /^\d+$/.test(parentId))
+        ? String(parentId)
+        : undefined;
+    if (!parent) return undefined;
+    const org = this.conn.orgUrl.replace(/\/+$/, "");
+    const base = `${org}/${encodeURIComponent(this.conn.project)}/_apis/wit`;
+    const auth = `Basic ${Buffer.from(`:${this.conn.pat}`).toString("base64")}`;
+    const missing = (why: string) => ({
+      parentNote: `the bug is not linked under story ${parent} (${why}); link it by hand`,
+    });
+    try {
+      const read = await this.send(
+        `${base}/workitems/${encodeURIComponent(id)}?$expand=relations&api-version=7.1`,
+        { method: "GET", headers: { authorization: auth } },
+      );
+      if (!read.ok) return missing(`Azure DevOps refused the read (${read.status})`);
+      const relations = asArray(asRecord(await read.json())?.["relations"]);
+      const has = relations.find(
+        (r) => asRecord(r)?.["rel"] === "System.LinkTypes.Hierarchy-Reverse",
+      );
+      if (has) {
+        const to =
+          String(asRecord(has)?.["url"] ?? "")
+            .split("/")
+            .pop() ?? "";
+        return { parent: to || parent, parentLink: "already there" };
+      }
+      const linked = await this.send(
+        `${base}/workitems/${encodeURIComponent(id)}?api-version=7.1`,
+        {
+          method: "PATCH",
+          headers: { authorization: auth, "content-type": "application/json-patch+json" },
+          body: JSON.stringify([
+            {
+              op: "add",
+              path: "/relations/-",
+              value: {
+                rel: "System.LinkTypes.Hierarchy-Reverse",
+                url: `${org}/_apis/wit/workItems/${parent}`,
+              },
+            },
+          ]),
+        },
+      );
+      if (!linked.ok) return missing(`Azure DevOps refused the link (${linked.status})`);
+      return { parent, parentLink: "added" };
+    } catch (e) {
+      return missing((e as Error).message);
+    }
   }
 
   private async attach(

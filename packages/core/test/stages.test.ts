@@ -175,8 +175,24 @@ describe("the report links what was filed and shows the evidence", () => {
       {},
       { qaKey: "TOOL-22", url: "https://x.atlassian.net/browse/TOOL-22" },
     );
+    // Azure DevOps gives a count, and says when the bug could not be put under its story.
+    call(
+      "ado",
+      "wit_work_item_write",
+      { action: "create", workItemType: "Bug", title: "AC-3 marks the page", parentId: 205 },
+      {
+        id: 210,
+        url: "https://dev.azure.com/x/210",
+        attached: 3,
+        parentNote: "the bug is not linked under story 205 (refused); link it by hand",
+      },
+    );
     out.push(t.line(ev("end", { status: "done", summary: "ok" })));
     const text = out.join("");
+    expect(text).toContain(
+      "210  https://dev.azure.com/x/210  (3 files attached: screenshot/trace)",
+    );
+    expect(text).toContain("the bug is not linked under story 205 (refused); link it by hand");
     expect(text).toContain("screenshot: test-results/x/test-failed-1.png");
     expect(text).toContain(
       "TOOL-30  https://x.atlassian.net/browse/TOOL-30  (2 files attached: screenshot/trace)",

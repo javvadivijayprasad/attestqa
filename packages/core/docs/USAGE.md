@@ -880,8 +880,10 @@ the set-up screen writes these for a new project, and an older project that keep
 none in its report. The report is served from a second address on this machine, so that nothing
 in it can reach this page.
 
-**A bug belongs under its story (3.1.0).** In Azure DevOps a bug is created as a child of the
-story, as before, and now carries the failing test's screenshot, video and trace as attachments.
+**A bug belongs under its story (3.1.0).** In Azure DevOps a bug is a child of the story and
+carries the failing test's screenshot, video and trace as attachments. (Before 3.1.0 the story
+was named when the bug was created, but Microsoft's server made no link; attestqa now adds it,
+and the run's report says so if Azure DevOps refuses.)
 In Jira a bug is, as before, an issue of type Bug linked to the story with its evidence attached;
 with `bug_as: subtask` in the config it is created as a sub-task of the story instead (the
 project's sub-task type made for bugs if it has one, else its sub-task type; a project with no
