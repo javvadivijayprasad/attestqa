@@ -43,6 +43,7 @@ src/
     approvers.ts      TerminalApprover, FileApprover
     denials.ts        authorizationFailure(), operationKey() — terminal failures
     clock.ts          Clock, SteppingClock
+    project-version.ts  the project under test as a run found it: git commit, tree, changed files
   governance/
     policy.ts         Gate, TableGate, ScopedGate — the resolution order below
     scrub.ts          secret redaction — to the model and to stderr, never to ledger
@@ -52,11 +53,14 @@ src/
     manifest.ts       DEFAULT_MANIFEST — the governance classification table
     servers.ts        azureDevOpsServer(), playwrightServer()
     discover.ts       buildReport for `aqa discover`
-    adapters/         fs, bdd2pw, pw, tcg, synthdata, docs, summary, process
+    adapters/         fs, bdd2pw, pw, tcg, synthdata, docs, memory, summary, process
   knowledge/
     passages.ts       a document cut into passages; the passage id
     bm25.ts           keyword ranking (BM25), tokeniser, query stop words
     build.ts          aqa index: collect, write, read back, staleness
+  memory/
+    facts.ts          the facts the run ledgers support, and what confirms each
+    store.ts          aqa memory: rebuild, list, why; the facts file and its manifest
   report/
     coverage.ts       aqa coverage; qa-record.ts the tracker's QA record
     eval.ts           aqa eval: arms, per-story comparison, the bars, eval.json
@@ -100,7 +104,7 @@ or whose `runId` changes mid-file.
 
 | kind                 | when                                    | payload                                                                        |
 | -------------------- | --------------------------------------- | ------------------------------------------------------------------------------ |
-| `request`            | once, first                             | `{ text, skill, configHash }`                                                  |
+| `request`            | once, first                             | `{ text, skill, configHash, versions?, project? }`                             |
 | `plan`               | once, after the model's opening call    | `{ steps: string[] }`                                                          |
 | `context`            | once per cycle                          | `{ sections: [{name, sha256, tokens, dropped?}], totalTokens, droppedItems? }` |
 | `inference`          | once per proposed call, or once on stop | `{ model, promptVersion, toolName, args, usage, note? }`                       |
@@ -155,6 +159,13 @@ agent:
   budgets:
     steps: 60 # AQA_STEP_BUDGET
     tokens: 1500000 # AQA_TOKEN_BUDGET
+    reserve: # optional; absent or zero keeps nothing, as before 3.0.0
+      heal: { steps: 15, tokens: 200000 } # kept for the repair stage
+    stages: # optional (3.0.0): the most one agent may use
+      author: { steps: 20, tokens: 300000 }
+  agents: split # optional (3.0.0): single (default) | split
+  models: # optional (3.0.0): a model name per agent, on agent.model's provider
+    defect: claude-haiku-4-5
   scope:
     work_items: ["1"] # exact ids or ranges: "100-199"
     repos: []
@@ -279,13 +290,14 @@ A `ToolClient` is anything with `listTools()` and `call(server, name, args)`. Tw
 
 | server      | tools                                 | notes                                                   |
 | ----------- | ------------------------------------- | ------------------------------------------------------- |
-| `fs`        | `read_file`, `list_dir`, `write_file` | every path resolves under the workspace root            |
+| `fs`        | `read_file`, `list_dir`, `write_file` | every path resolves under the workspace root; a write inside the `--ledger` folder is refused (3.0.0) |
 | `bdd2pw`    | `parse`, `to_spec`                    | Gherkin → Playwright skeleton (`fixme` + TODOs)         |
 | `pw`        | `list_tests`, `run_tests`             | shells out to `npx playwright test --reporter=json`     |
 | `tcg`       | `generate_cases`                      | POSTs to `TCG_URL`; the one adapter that leaves the box |
 | `synthdata` | `generate`                            | opt-in via `SYNTHDATA_CMD` (the project's own generator) |
 | `synthdata` | `examples`                            | opt-in via `SYNTHDATA_CLI` (the synthdata CLI, `auto` mode) |
 | `docs`      | `search`                              | opt-in via `agent.knowledge.paths` and `--servers …,docs`; reads the index `aqa index` built |
+| `memory`    | `recall`                              | opt-in via `--servers …,memory`; reads the ledgers of earlier runs and returns the facts they support about a test, a locator or a story. Policy class `read`. No tool writes a fact |
 | `aqa`       | `run_summary`                         | counts this run's report from the ledger                |
 
 `pw.run_tests` returns `{ passed, failed, skipped, flaky, green, failures[], exitCode }`. Note that
@@ -362,7 +374,8 @@ aqa eval [<runs>…] --gold <file> [--on <runs>] [--off <runs>] [--ledger .aqa]
          [--prices <file>] [--out eval.json] [--html eval.html] [--skip-retrieval]
 aqa run "<request>" --config <file> [--ledger .aqa] [--workspace .] [--env .env]
         [--approval terminal|file] [--approval-timeout <seconds>]
-        [--work-item <id>] [--servers …] [--dry-run]
+        [--work-item <id>] [--servers …] [--add-servers …] [--kinds …] [--dry-run]
+aqa serve --config <file> [--workspace .] [--ledger .aqa] [--env .env] [--port 4317] [--no-open]
 ```
 
 `aqa index` writes `<ledger>/knowledge/`: `passages.jsonl` (one passage per line: `id`, `file`,
@@ -371,6 +384,29 @@ aqa run "<request>" --config <file> [--ledger .aqa] [--workspace .] [--env .env]
 the other two files — an index whose files do not match its manifest is refused). It exits 0, or
 1 with the reason. The exit codes below are those of `aqa run`.
 
+`aqa memory rebuild` writes `<ledger>/memory/`: `facts.jsonl` (one fact per line, in key order:
+`key`, `kind`, `value`, `confirmedBy`, `learnedFrom`, `runs`) and `manifest.json` (the facts
+version, the attestqa version, the build time, the runs read, a count per kind and a hash of
+`facts.jsonl`). `learnedFrom` holds references of the form `ledger://<runId>/<eventId>`. The file
+is a cache: the same ledgers rebuild it byte for byte, and it holds no time of its own. New in
+3.0.0 and additive. No run reads the file: `memory.recall` projects the same facts from the
+ledgers when it is first called in a run, leaving that run's own ledger out, and its result
+(`notice`, `asked`, `factsVersion`, `runsRead`, `found`, `notShown?`, `facts[]`, `message?`; each
+fact `key`, `kind`, `says`, `confirmedBy`, `lastSeen?`, `runs`, `learnedFrom`, `tests?`) is
+recorded in the observation like any tool result. `aqa memory` exits 0, or 1 with the reason.
+
+The `request` event's optional fields. `versions` names what made the run: `attestqa`, its
+`commit`, and `bdd2pw` when it is installed. `project` (3.0.0, additive) names what the run was
+made on, read from git in `--workspace` before the first model turn: `commit`; `tree`, the
+workspace folder's own tree in that commit, so a commit elsewhere in a larger repository does not
+change it; `dirty`, whether files of the workspace differ from the commit or are not in it; and
+`changes`, a sha256 over the path and content of each such file, present only when `dirty`. Run
+output (`.aqa`, the `--ledger` folder, `.aqa-report`, `.aqa-profile`, `test-results`,
+`playwright-report`, `node_modules`) is left out. git is only read (`--no-optional-locks`), no
+file content is recorded, and a workspace outside a git repository gets no `project` field. With
+more than 2,000 differing files `changes` is left out. Nothing in a run reads the field;
+`aqa memory rebuild` does.
+
 | exit | status    | meaning                                                 |
 | ---- | --------- | ------------------------------------------------------- |
 | 0    | `done`    | the verifier found no gaps                              |
@@ -378,6 +414,57 @@ the other two files — an index whose files do not match its manifest is refuse
 | 2    | `blocked` | gaps after the retry, no progress, or every call denied |
 | 3    | `refused` | scope check failed — before a token was spent           |
 | 4    | `budget`  | steps or tokens exhausted                               |
+
+### Kinds of test
+
+`agent.test_types` takes any of `functional`, `security`, `accessibility`, `confirmation`,
+`responsive`, `cross-browser`, `visual` (the last three from 3.0.0; `design/kinds.ts`). The
+`aqa.test_design` tool's `type` enum lists the first four and whichever of the last three the
+project has in scope, so a project that asks for none of them is offered the tool as before.
+
+`pw.run_tests` results, from 3.0.0:
+
+| Field                 | When present                                   | Meaning                                                                                                             |
+| --------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `projects`            | the suite has more than one Playwright project | the project names; `passed` and `failed` then count a test once per project, as Playwright does                     |
+| `tests[].browsers`    | the same                                       | `[{ project, status }]`; the row's own `status` is the worst of them                                                |
+| `failures[].projects` | the same                                       | the projects the test failed in; the message, page and screenshot are the first one's                               |
+| `snapshots`           | a visual test took a picture nobody approved   | `[{ baseline, candidate, state: "new" \| "changed", test? }]`, paths relative to the workspace                       |
+| `snapshotsNote`       | with `snapshots`                               | one sentence for the agent                                                                                          |
+
+A suite with one project and no visual test returns exactly what it returned before. Before 3.0.0 a
+suite with several projects returned one row per project for each test, with nothing saying which
+project a row was; those rows are now one row per test.
+
+`pw.approve_snapshots { baselines: string[] }` (class `write_workspace`, and always put to a
+person): copies each named candidate to its baseline. When the person is asked, the runtime adds
+`shown: { <baseline>: <sha256> }` to the call, the hash of each picture as it is then; it is in the
+`approval_requested` and `call` events, and a value the model supplies is replaced. A baseline with
+no `shown` hash, or whose picture no longer has it, is not written. The file tool cannot write
+into `.aqa-report/snapshot-candidates/`. Returns `{ written: [{ baseline, state, sha256 }], notWritten:
+[{ baseline, why }] }`. Baseline images are the `.png` files under a folder named `*-snapshots`,
+`__screenshots__` or `__snapshots__`; a custom `snapshotPathTemplate` that puts them elsewhere is
+not covered.
+
+### The agent split
+
+`agent.agents: split` (3.0.0) divides the story skill's turns among `author`, `implement`,
+`execute` and `defect`, beside `heal` (`agents/stages.ts`). Absent, or `single`, the loaded config
+has no `agents` key and a run is as it was.
+
+- `Skill.stage?(events, { afterGaps })` returns the turn's role: `{ name, tools, instructions,
+  replaces, because }`. The loop asks it on every turn `roleFor` did not give to `heal`. A role with
+  `replaces: true` brings its whole brief; `heal` still adds its own to the skill's.
+- The `agent` event is unchanged (`{ role, because, tools }`); `role` can now also be `author`,
+  `implement`, `execute` or `defect`.
+- The `end` event gains `agents?: Record<role, { steps, tokens }>`, written only by a run with the
+  split or with `agent.budgets.stages`. `default` there is the verifier's retry.
+- `agent.budgets.stages.<agent>` is a limit on one agent; a run that reaches it ends with status
+  `budget` and a summary naming the agent. `agent.models.<agent>` is a model name;
+  `LoopDeps.models` carries the clients, and each `inference` event names the model that decided.
+  `heal` is accepted in both without the split; the other four names are refused without it.
+- A call for a tool the run has but the turn's agent does not is refused with "… is not one of
+  the <agent> agent's tools", class `destructive`, like any tool the turn was not offered.
 
 ### File approval
 
@@ -397,6 +484,41 @@ before, with both wordings. It is for reading; nothing reads it back.
 
 The `approval_requested` ledger event is appended **before** the file is written, so a client that
 stats the file the instant it sees the event will sometimes find nothing. That is not an error.
+
+### `aqa serve`
+
+`src/serve/`: `api.ts` (what each screen shows, as functions over the ledger folder and the config
+file), `server.ts` (HTTP, and the process of a started run), `page.ts` and `client.ts` (the one
+page, with its styles and script inline, because the package ships only `dist`).
+
+It is a reader of the ledger and a writer of two files, and holds no state of its own:
+
+| It writes                                    | When                         | How                                                                                                                                  |
+| -------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `<ledger>/runs/<runId>/approvals/<id>.json`  | a person answers an approval | the record as the run wrote it, plus `decision`, `by: "web:<user>"`, `at`, and `reason` on a denial; an answered file is never changed |
+| the config file named by `--config`          | a person saves a setting     | the YAML edited as a document, so comments and other keys stay; the result must pass the config loader; refused if the file changed  |
+
+It never appends to a ledger, and it reads `.env` at no point. A run it starts is a child process:
+`aqa run "<request>" --config … --workspace … --ledger … --approval file`, with `--kinds` when the
+ticked kinds differ from the config and `--add-servers` for anything added. The request is one
+argument of that command (no shell), and may not begin with a dash.
+
+What keeps it local:
+
+- it binds `127.0.0.1` only;
+- a request whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>` gets 403 (a name another
+  site points at this machine reaches nothing);
+- every `/api/` request needs the `x-aqa-token` header, a random value made when the server starts
+  and placed in the page it serves; another site cannot read that page;
+- a request that is not a GET must be JSON and, when the browser names its origin, from this
+  server's own;
+- run and approval ids are checked as ids (`[A-Za-z0-9._-]`, no `..`) before any path is made from
+  them;
+- the page's policy is `default-src 'none'` with one script and one style block named by a nonce,
+  and `connect-src 'self'`; the script puts text on the page only as text.
+
+It is not hardened against another user of the same machine who can read this user's files; such a
+user can already read the ledger and the config directly.
 
 ---
 

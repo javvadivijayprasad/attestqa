@@ -71,6 +71,13 @@ export interface RequestPayload {
   configHash: string;
   /** The engine and generator versions that produced the run (attestqa, bdd2pw). */
   versions?: Record<string, string>;
+  /**
+   * The project under test as the run found it (3.0.0): its git commit, the
+   * workspace's own tree in that commit, whether the workspace differs from it,
+   * and a hash of the files that differ. Absent when the workspace is not in a
+   * git repository.
+   */
+  project?: { commit: string; tree?: string; dirty: boolean; changes?: string };
 }
 
 export interface PlanPayload {
@@ -301,6 +308,21 @@ export interface EndPayload {
   status: RunStatus;
   summary: string;
   exitCode: number;
+  /**
+   * How the budget was split, written only by a run that keeps a reserve
+   * (`agent.budgets.reserve`): what was kept, and the model turns and tokens
+   * the repair stage and the other stages each used.
+   */
+  budget?: {
+    reserve: { heal: { steps: number; tokens: number } };
+    used: { heal: { steps: number; tokens: number }; other: { steps: number; tokens: number } };
+  };
+  /**
+   * The model turns and tokens each agent used, written only by a run with the
+   * agent split (`agent.agents: split`) or a budget per agent
+   * (`agent.budgets.stages`). `default` is the skill's own role.
+   */
+  agents?: Record<string, { steps: number; tokens: number }>;
 }
 
 /** Why this run took the path it took (S2). */
@@ -500,7 +522,34 @@ export interface ModelConfig {
 export interface AgentConfig {
   model: ModelConfig;
   prompt_version: string;
-  budgets: { steps: number; tokens: number; maxOutputTokens?: number };
+  budgets: {
+    steps: number;
+    tokens: number;
+    maxOutputTokens?: number;
+    /**
+     * Steps and tokens kept for the repair stage (3.0.0): the other stages
+     * together may use the budget less this. Absent means nothing is kept,
+     * which is how every run before it was budgeted.
+     */
+    reserve?: { heal: { steps: number; tokens: number } };
+    /**
+     * The most one agent may use (3.0.0): author, implement, execute, heal,
+     * defect. A run ends on its budget when an agent reaches its own. Absent
+     * means no agent has a limit of its own, as before.
+     */
+    stages?: Record<string, { steps: number; tokens: number }>;
+  };
+  /**
+   * `split`: the story skill's work is divided among the author, implement,
+   * execute and defect agents, each with its own tools and instructions
+   * (`agents/stages.ts`). Absent: one agent, and heal, as before.
+   */
+  agents?: "split";
+  /**
+   * A model name per agent, on the provider of `agent.model`: a cheaper model
+   * for an agent whose work is simple. Absent: every agent uses `agent.model`.
+   */
+  models?: Record<string, string>;
   scope: ScopeConfig;
   policy: PolicyTable;
   /** Additive and optional (A8b); defaults to `DEFAULT_CAPABILITIES`. */
@@ -654,6 +703,22 @@ export interface Skill {
     | undefined;
   /** The work item this run is for, when the skill has one — bugs must link to it. */
   workItem?: string;
+  /**
+   * The agent this turn belongs to, when the skill divides its work among
+   * several (the agent split, `agents/stages.ts`). Asked on every turn that is
+   * not a repair's; pure, from the ledger. `afterGaps` is true on the one
+   * retry the verifier allows. A skill without it has one role, as before.
+   */
+  stage?: (
+    events: AnyRunEvent[],
+    state: { afterGaps: boolean },
+  ) => {
+    name: string;
+    tools: string[];
+    instructions: string;
+    replaces?: boolean;
+    because: string;
+  };
   /**
    * A skill-specific refusal, decided from the ledger: return a reason to
    * refuse the call, or undefined to let the gate's verdict stand. Used for

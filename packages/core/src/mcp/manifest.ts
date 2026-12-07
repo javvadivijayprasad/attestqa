@@ -57,6 +57,8 @@ export const DEFAULT_MANIFEST: Manifest = {
   // ---------------------------------------------------------------- pw (in-process)
   "pw.list_tests": { policyClass: "read" },
   "pw.run_tests": { policyClass: "write_workspace" },
+  // Writes an approved image; every call is put to a person (runtime/loop.ts).
+  "pw.approve_snapshots": { policyClass: "write_workspace" },
 
   // ---------------------------------------------------------------- aqa (in-process)
   // The run's own report, counted from the ledger. Reads the ledger; writes
@@ -82,6 +84,8 @@ export const DEFAULT_MANIFEST: Manifest = {
   // ---------------------------------------------------------------- docs (in-process)
   // Reads the index `aqa index` built and returns passages. Writes nothing.
   "docs.search": { policyClass: "read" },
+  // What earlier runs observed, projected from their ledgers (3.0.0). Reads only.
+  "memory.recall": { policyClass: "read" },
 
   // ---------------------------------------------------------------- Azure DevOps: work items
   "ado.wit_work_item": {

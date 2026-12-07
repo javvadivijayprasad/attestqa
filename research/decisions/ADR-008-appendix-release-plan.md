@@ -3,6 +3,10 @@
 Date: 2026-11-12 · Status: accepted (plan; nothing built) · Belongs to
 `ADR-008-project-document-retrieval.md`
 
+> **Changed on 5 Dec 2026 (ADR-009).** 2.7.0 to 2.11.0 below ship as one release, 3.0.0. API
+> testing and the stages after it are one major later than written here (API testing is 4.0.0).
+> The text below is the plan as it was agreed on 12 Nov and is not edited.
+
 This appendix records what was discussed and agreed for each release on 12 Nov 2026, in more
 detail than the decision record. Each release still gets its own design when its turn comes, and
 a release ships whatever is finished and tested on its date. `ROADMAP.md` is the short form.
@@ -147,6 +151,16 @@ a plain file in the workspace and searches them exactly; there is no vector data
 searching 5,000 passages took 6 ms on the maintainer's machine. The first embedding option uses
 the Bedrock sign-in from 2.2.0, and a local model covers offline use. The core change that loads
 it ships in 2.7.0.
+
+**Built on 4 Dec 2026** as `packages/embedder-bedrock` (`@attestqa/embedder-bedrock` 0.1.0): Titan
+Text Embeddings v2 through the AWS credential chain, at 256, 512 or 1,024 values, normalised. It
+imports nothing from the core, so it does not wait for 2.7.0 to build. It is not published: until
+the core loads it, it does nothing for a user, so it goes to npm with 2.7.0. Tested offline through
+the real AWS SDK against a local server; not yet called against Bedrock itself. The local model for
+offline use is not built. One measurement to keep in mind for the combined mode: keyword search
+alone finds the answer in the first five for 66 of the 67 answerable questions of the three gold
+sets, whose wording is close to the documents, so the gold sets need paraphrased questions before
+they can show whether vectors help.
 
 ## 2.7.0: retrospective memory (15 May 2027)
 

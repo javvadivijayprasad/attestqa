@@ -39,12 +39,13 @@ From the repository root (`E:\EB1A_Research\Application\attestqa`), on `release/
 ```
 npm run preflight                      1. exactly what CI checks: format, lint, typecheck, build, test
 npm run version-packages               2. one command: `changeset version` bumps BOTH packages and
-                                          writes the CHANGELOGs, then stamps CITATION.cff version +
-                                          date. Nothing is edited by hand.
+                                          writes the CHANGELOGs, then stamps version + date in both
+                                          CITATION.cff files (the root one and the copy that
+                                          ships in the npm package). Nothing is edited by hand.
 # add by name, never `git add -A` (screenshots and local workspaces sit beside the package):
 git add packages/core/package.json packages/core/CHANGELOG.md \
         packages/vscode/package.json packages/vscode/CHANGELOG.md \
-        CITATION.cff .changeset
+        CITATION.cff packages/core/CITATION.cff .changeset
 git commit -m "release: attestqa X.Y.Z"
 git push                               3. CI runs the checks on the release branch (Windows + Ubuntu)
 git tag vX.Y.Z && git push origin vX.Y.Z   4. only after step 3 is green: CI publishes npm,
@@ -127,6 +128,12 @@ Two one-time steps per **new** package, before its first release:
    `release.yml`).
 
 After that, CI publishes every later version through OIDC, exactly like the engine — no token.
+
+`@attestqa/embedder-bedrock` (built 4 Dec 2026) has had neither step yet and is therefore **not** in
+the two plug-in loops of `release.yml`: a name that does not exist on npm would fail the release.
+No engine version loads an embedder yet (3.0.0 does not), so it is not published with 3.0.0. When
+an engine version does load one, do the two steps above for it, then add
+`packages/embedder-bedrock` to both loops.
 
 ## Version bumps
 

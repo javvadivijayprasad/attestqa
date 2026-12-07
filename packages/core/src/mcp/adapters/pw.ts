@@ -3,6 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { testsByTitle } from "../../design/test-design.js";
 import { INTERACTIVE } from "../../heal/locator.js";
 import { isUnexpectedPass } from "../../triage/report.js";
+import { approveSnapshots, readBaselines, withholdBaselines } from "../../visual/baselines.js";
 import type { ToolClient, ToolDescriptor, ToolResult } from "../../runtime/tools.js";
 import { FsTools } from "./fs.js";
 import { execFileRunner, type CommandRunner } from "./process.js";
@@ -56,6 +57,12 @@ export interface TestRunSummary {
      */
     screenshot?: string;
     trace?: string;
+    /**
+     * In a suite with more than one Playwright project (one per browser): the
+     * projects this test failed in. The message, page and screenshot are those
+     * of the first of them. Absent in a one-project suite.
+     */
+    projects?: string[];
   }>;
   /**
    * EVERY test, not just the failures — title, file, status and duration.
@@ -71,8 +78,37 @@ export interface TestRunSummary {
    * thousand rows into every ledger event; `testsOmitted` says how many were
    * left out rather than silently truncating.
    */
-  tests: Array<{ title: string; file: string; status: TestStatus; durationMs: number }>;
+  tests: Array<{
+    title: string;
+    file: string;
+    status: TestStatus;
+    durationMs: number;
+    /**
+     * The result in each Playwright project, when the suite has more than one
+     * (3.0.0, the cross-browser kind). `status` is then the worst of them: a
+     * test that passed in Chromium and failed in Firefox is a failed test.
+     * Absent in a one-project suite, whose rows are as they always were.
+     */
+    browsers?: Array<{ project: string; status: TestStatus }>;
+  }>;
   testsOmitted: number;
+  /**
+   * The suite's Playwright projects, when there is more than one. `passed` and
+   * `failed` then count a test once per project it ran in, as Playwright does.
+   */
+  projects?: string[];
+  /**
+   * Pictures a visual test took that are waiting for a person: a first image,
+   * or a change to an approved one (visual/baselines.ts). No run writes an
+   * approved image; `pw.approve_snapshots` asks a person.
+   */
+  snapshots?: Array<{
+    baseline: string;
+    candidate: string;
+    state: "new" | "changed";
+    test?: string;
+  }>;
+  snapshotsNote?: string;
   /**
    * Tests declared expected-to-fail (`test.fail()`, for a known Active bug)
    * that PASSED. Not failures: the known bug did not reproduce, which is a
@@ -168,11 +204,48 @@ export class PwTools implements ToolClient {
         },
         policyClass: "write_workspace",
       },
+      {
+        server: this.server,
+        name: "approve_snapshots",
+        description:
+          "Ask a person to approve the pictures a visual test took as its approved images. " +
+          "baselines: the baseline paths pw.run_tests listed under snapshots. A person looks at " +
+          "each picture and approves or denies; approved, the picture becomes the image the test " +
+          "is compared against. A denial is final for that image in this run.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            baselines: {
+              type: "array",
+              items: { type: "string" },
+              description: "Baseline paths, workspace-relative, as listed under snapshots.",
+            },
+          },
+          required: ["baselines"],
+        },
+        policyClass: "write_workspace",
+      },
     ];
   }
 
   async call(server: string, name: string, args: Record<string, unknown>): Promise<ToolResult> {
     if (server !== this.server) return fail(`not a pw tool: ${server}.${name}`);
+    if (name === "approve_snapshots") {
+      const baselines = Array.isArray(args["baselines"])
+        ? args["baselines"].filter((b): b is string => typeof b === "string")
+        : [];
+      if (baselines.length === 0)
+        return fail("name the baselines to approve, as pw.run_tests listed them");
+      for (const b of baselines)
+        if (!this.fs.inside(b)) return fail(`path escapes the workspace: ${b}`);
+      // Put on the call by the loop when the person was asked; never by the model.
+      const shown: Record<string, string> = {};
+      const given = args["shown"];
+      if (typeof given === "object" && given !== null && !Array.isArray(given))
+        for (const [k, v] of Object.entries(given)) if (typeof v === "string") shown[k] = v;
+      const r = approveSnapshots(this.workspace, baselines, shown);
+      return { ok: r.written.length > 0, result: r, artefacts: r.written.map((w) => w.baseline) };
+    }
     if (name !== "run_tests" && name !== "list_tests") return fail(`unknown pw tool: ${name}`);
 
     const extra: string[] = [];
@@ -204,6 +277,9 @@ export class PwTools implements ToolClient {
 
     const reportRel = join(".aqa-report", "playwright.json");
     const startedAt = Date.now();
+    // The approved images as they are before the suite runs: whatever the run
+    // does to them is undone afterwards (visual/baselines.ts).
+    const baselinesBefore = readBaselines(this.workspace);
     const r = await this.runner(
       this.command,
       [...this.baseArgs, ...extra, "--reporter=json"],
@@ -231,6 +307,27 @@ export class PwTools implements ToolClient {
     const fileIsFresh = existsSync(reportAbs) && statSync(reportAbs).mtimeMs >= startedAt - 1000;
     const raw = fromStdout ?? (fileIsFresh ? readFileSync(reportAbs, "utf8") : "");
     const summary = withUnimplemented(summarise(raw, r.code), this.workspace);
+    // Done whether or not the report could be read: a baseline the run wrote
+    // must not be left in place by a run that then failed to report.
+    let parsed: unknown;
+    try {
+      parsed = raw ? JSON.parse(raw) : undefined;
+    } catch {
+      parsed = undefined;
+    }
+    const candidates = withholdBaselines(this.workspace, baselinesBefore, parsed);
+    if (summary && candidates.length > 0) {
+      summary.snapshots = candidates.map((c) => ({
+        baseline: c.baseline,
+        candidate: c.candidate,
+        state: c.state,
+        ...(c.test ? { test: c.test } : {}),
+      }));
+      summary.snapshotsNote =
+        `${candidates.length} picture(s) are waiting for a person: an approved image is never written ` +
+        "by a run. Call pw.approve_snapshots with these baselines; until a person approves, the " +
+        "visual test for each fails.";
+    }
     if (!summary) {
       return fail(
         `Playwright produced no JSON report for this run (exit ${r.code})` +
@@ -467,16 +564,23 @@ export function summarise(raw: string, exitCode: number): TestRunSummary | undef
   if (typeof report !== "object" || report === null) return undefined;
   const stats = (report as { stats?: Record<string, unknown> }).stats ?? {};
   const num = (k: string): number => (typeof stats[k] === "number" ? (stats[k] as number) : 0);
-  const failures: TestRunSummary["failures"] = [];
-  const tests: TestRunSummary["tests"] = [];
+  const walkedFailures: TestRunSummary["failures"] = [];
+  const walked: TestRunSummary["tests"] = [];
   const unexpectedPasses: TestRunSummary["unexpectedPasses"] = [];
   walkSuites(
     (report as { suites?: unknown[] }).suites ?? [],
     "",
-    failures,
-    tests,
+    walkedFailures,
+    walked,
     unexpectedPasses,
   );
+  // One row per test. Playwright reports a test once for each project it ran
+  // in (one per browser); those are one test with a result per browser.
+  const many = new Set(walked.flatMap((r) => (r.browsers ?? []).map((b) => b.project))).size > 1;
+  const tests = many ? mergeRows(walked) : walked.map(({ browsers: _one, ...row }) => row);
+  const failures = many
+    ? mergeFailures(walkedFailures)
+    : walkedFailures.map(({ projects: _one, ...f }) => f);
   const testsOmitted = Math.max(0, tests.length - MAX_TESTS_RECORDED);
   const passed = num("expected");
   // Playwright counts an unexpected pass as `unexpected`; this runtime does not
@@ -510,6 +614,7 @@ export function summarise(raw: string, exitCode: number): TestRunSummary | undef
     failures,
     tests: tests.slice(0, MAX_TESTS_RECORDED),
     testsOmitted,
+    ...(projectsOf(tests) ? { projects: projectsOf(tests) as string[] } : {}),
     unexpectedPasses,
     exitCode,
   };
@@ -533,6 +638,7 @@ function walkSuites(
         tests?: Array<{
           status?: string;
           expectedStatus?: string;
+          projectName?: string;
           results?: Array<{
             status?: string;
             attachments?: Array<{ name?: string; path?: string; contentType?: string }>;
@@ -544,14 +650,25 @@ function walkSuites(
     const f = suite.file ?? file;
     for (const spec of suite.specs ?? []) {
       const title = spec.title ?? "(untitled)";
-      rows.push({ title, file: f, status: statusOf(spec), durationMs: durationOf(spec) });
+      const browsers = perProject(spec);
+      const project = spec.tests?.[0]?.projectName ?? "";
+      rows.push({
+        title,
+        file: f,
+        status: browsers ? worst(browsers.map((b) => b.status)) : statusOf(spec),
+        durationMs: durationOf(spec),
+        browsers: browsers ?? [{ project, status: statusOf(spec) }],
+      });
       if (isUnexpectedPass(spec)) {
         const note =
           spec.tests?.[0]?.annotations?.find((a) => a.type === "fail")?.description ?? "";
         unexpected.push({ title, file: f, note });
         continue;
       }
-      if (spec.ok !== false) continue;
+      // `spec.ok` is not relied on for a spec that ran in several projects:
+      // a failure in any one of them is a failure with a message and a page.
+      const failedSomewhere = browsers?.some((b) => b.status === "failed") ?? false;
+      if (spec.ok !== false && !failedSomewhere) continue;
       const page = pageAtFailure(spec);
       const screenshot = attachmentPath(
         spec,
@@ -566,10 +683,83 @@ function walkSuites(
         ...(page?.controls ? { controlsAtFailure: page.controls } : {}),
         ...(screenshot ? { screenshot } : {}),
         ...(trace ? { trace } : {}),
+        projects: browsers
+          ? browsers.filter((b) => b.status === "failed").map((b) => b.project)
+          : [project],
       });
     }
     if (suite.suites) walkSuites(suite.suites, f, out, rows, unexpected);
   }
+}
+
+type ReportTest = {
+  status?: string;
+  expectedStatus?: string;
+  projectName?: string;
+  results?: Array<{ status?: string }>;
+};
+
+/**
+ * A spec's result in each Playwright project, when it ran in more than one.
+ *
+ * Playwright's report holds one entry per project under each spec. Until
+ * 3.0.0 only the first was read for the status, so a test that passed in the
+ * first project and was skipped or flaky in another read as "passed", and a
+ * failure did not say which browser it was in.
+ */
+function perProject(spec: {
+  tests?: ReportTest[];
+}): Array<{ project: string; status: TestStatus }> | undefined {
+  const tests = spec.tests ?? [];
+  const names = new Set(tests.map((t) => t.projectName ?? ""));
+  if (tests.length < 2 || names.size < 2) return undefined;
+  return tests.map((t) => ({
+    project: t.projectName || "(unnamed project)",
+    // One project's entry, read by the same rules as a whole spec's.
+    status: statusOf({ ok: t.status !== "unexpected", tests: [t] }),
+  }));
+}
+
+/** The status a test has overall when its results differ between projects. */
+function worst(statuses: TestStatus[]): TestStatus {
+  for (const s of ["failed", "unexpected-pass", "flaky", "skipped", "expected-failure"] as const)
+    if (statuses.includes(s)) return s;
+  return "passed";
+}
+
+/** The rows of one test in several projects, as one row with a result per project. */
+function mergeRows(rows: TestRunSummary["tests"]): TestRunSummary["tests"] {
+  const byTest = new Map<string, TestRunSummary["tests"][number]>();
+  for (const r of rows) {
+    const key = `${r.file} :: ${r.title}`;
+    const kept = byTest.get(key);
+    if (!kept) {
+      byTest.set(key, { ...r, browsers: [...(r.browsers ?? [])] });
+      continue;
+    }
+    kept.browsers = [...(kept.browsers ?? []), ...(r.browsers ?? [])];
+    kept.status = worst(kept.browsers.map((b) => b.status));
+    kept.durationMs += r.durationMs;
+  }
+  return [...byTest.values()];
+}
+
+/** The same for failures: one per test, naming the projects it failed in. */
+function mergeFailures(failures: TestRunSummary["failures"]): TestRunSummary["failures"] {
+  const byTest = new Map<string, TestRunSummary["failures"][number]>();
+  for (const f of failures) {
+    const key = `${f.file} :: ${f.title}`;
+    const kept = byTest.get(key);
+    if (!kept) byTest.set(key, { ...f, projects: [...(f.projects ?? [])] });
+    else kept.projects = [...(kept.projects ?? []), ...(f.projects ?? [])];
+  }
+  return [...byTest.values()];
+}
+
+/** The suite's project names, when a report shows more than one. */
+function projectsOf(rows: TestRunSummary["tests"]): string[] | undefined {
+  const names = new Set(rows.flatMap((r) => (r.browsers ?? []).map((b) => b.project)));
+  return names.size > 1 ? [...names].sort() : undefined;
 }
 
 /**

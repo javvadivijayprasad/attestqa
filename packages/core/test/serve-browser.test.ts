@@ -1,0 +1,194 @@
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { EventEmitter } from "node:events";
+import { existsSync, readFileSync } from "node:fs";
+import { PassThrough } from "node:stream";
+import type { ChildProcess } from "node:child_process";
+import { chromium, type Browser, type Page } from "@playwright/test";
+import { startServer, type Serving } from "../src/serve/server.js";
+import type { ServeContext } from "../src/serve/api.js";
+import { project, waitingApproval } from "./serve-fixture.js";
+
+/**
+ * The `aqa serve` page in a real browser: a person answers an approval, saves
+ * a setting and starts a run, and the files a run reads are what changes.
+ *
+ * Runs where Playwright's Chromium is installed (`npx playwright install
+ * chromium`) and is skipped where it is not, so a machine without a browser
+ * still runs every other test.
+ */
+const HAS_BROWSER = (() => {
+  try {
+    return existsSync(chromium.executablePath());
+  } catch {
+    return false;
+  }
+})();
+
+describe.skipIf(!HAS_BROWSER)("the page in a browser", () => {
+  let browser: Browser;
+  let serving: Serving;
+  let ctx: ServeContext;
+  const spawned: Array<{ args: string[]; child: EventEmitter & { stderr: PassThrough } }> = [];
+  const problems: string[] = [];
+
+  async function open(viewport = { width: 1280, height: 900 }): Promise<Page> {
+    const page = await browser.newPage({ viewport });
+    page.on("console", (m) => {
+      if (m.type() === "error") problems.push(m.text());
+    });
+    page.on("pageerror", (e) => problems.push(e.message));
+    await page.goto(serving.url);
+    await page.waitForSelector("nav a");
+    return page;
+  }
+
+  beforeAll(async () => {
+    browser = await chromium.launch();
+    ctx = project();
+    serving = await startServer({
+      ctx,
+      version: "9.9.9",
+      port: 0,
+      spawner: (args) => {
+        const child = Object.assign(new EventEmitter(), {
+          stdout: new PassThrough(),
+          stderr: new PassThrough(),
+          kill: () => true,
+        });
+        spawned.push({ args, child });
+        return child as unknown as ChildProcess;
+      },
+    });
+  }, 60000);
+
+  afterAll(async () => {
+    await serving?.close();
+    await browser?.close();
+  });
+
+  it("shows every screen, at desktop and phone width, with no error and no sideways scroll", async () => {
+    for (const viewport of [
+      { width: 1280, height: 900 },
+      { width: 390, height: 844 },
+    ]) {
+      const page = await open(viewport);
+      for (const [screen, title] of [
+        ["runs", "Runs"],
+        ["new", "New run"],
+        ["coverage", "Coverage"],
+        ["evaluation", "Evaluation"],
+        ["memory", "Memory"],
+        ["settings", "Settings"],
+      ] as const) {
+        await page.goto(`${serving.url}#/${screen}`);
+        await expect.poll(() => page.locator("main h1").first().textContent()).toBe(title);
+        await expect.poll(() => page.locator("nav a[aria-current=page]").textContent()).toBe(title);
+        expect(await page.locator(".msg.bad").count()).toBe(0);
+        expect(
+          await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"),
+        ).toBe(true);
+      }
+      await page.close();
+    }
+    expect(problems).toEqual([]);
+  }, 60000);
+
+  it("lists the runs and opens a run down to one ledger event", async () => {
+    const page = await open();
+    await page.goto(`${serving.url}#/runs`);
+    await expect.poll(() => page.locator("tbody tr").count()).toBe(2);
+    await page.locator("tbody tr").nth(1).locator("a").click();
+    await expect.poll(() => page.locator("#events li").count()).toBeGreaterThan(40);
+    await page.locator("#events li button").first().click();
+    await expect
+      .poll(() => page.locator("#events li pre").first().textContent())
+      .toContain('"kind": "request"');
+    await page.close();
+  }, 60000);
+
+  it("a person denies an approval with a reason, and the waiting run is told", async () => {
+    const { answer } = waitingApproval(ctx, "ap-browser");
+    const page = await open();
+    await page.locator("#waiting").click({ timeout: 20000 });
+    const card = page.locator("[data-approval=ap-browser]");
+    await card.waitFor();
+    expect(await card.textContent()).toContain("D1 is new; D2 is already tested.");
+    await card.locator("textarea").fill("D1 repeats D2");
+    await card.getByRole("button", { name: "Deny" }).click();
+    const result = await answer;
+    expect(result.decision).toBe("denied");
+    expect(result.reason).toBe("D1 repeats D2");
+    expect(result.by).toMatch(/^web:/);
+    await expect.poll(() => page.locator("#waiting").count()).toBe(0);
+    await expect.poll(() => page.locator("[data-approval]").count()).toBe(0);
+    await page.close();
+  }, 60000);
+
+  it("a setting is shown as the change it would make, then saved to the config file", async () => {
+    const before = readFileSync(ctx.configFile, "utf8");
+    const page = await open();
+    await page.goto(`${serving.url}#/settings`);
+    await page.locator("#reserve_steps").fill("15");
+    await page.getByRole("button", { name: "Review the change" }).click();
+    await page.locator("#diff").waitFor();
+    expect(await page.locator("#diff .add").allTextContents()).toEqual([
+      "+     reserve:",
+      "+       heal:",
+      "+         steps: 15",
+      "+         tokens: 0",
+    ]);
+    expect(await page.locator("#diff .del").count()).toBe(0);
+    expect(readFileSync(ctx.configFile, "utf8")).toBe(before);
+    await page.getByRole("button", { name: "Save to the config file" }).click();
+    await page.locator(".msg.ok").waitFor();
+    const after = readFileSync(ctx.configFile, "utf8");
+    expect(after).toContain("steps: 15");
+    expect(after).toContain("# The project's settings. This comment must survive a save.");
+    await expect.poll(() => page.locator("#reserve_steps").inputValue()).toBe("15");
+
+    // What the loader refuses is said on the page, and nothing is written.
+    await page.locator("#reserve_steps").fill("500");
+    await page.getByRole("button", { name: "Review the change" }).click();
+    await expect
+      .poll(() => page.locator("#change .msg.bad").textContent())
+      .toContain("leaves nothing of agent.budgets.steps");
+    expect(readFileSync(ctx.configFile, "utf8")).toBe(after);
+    await page.close();
+    // The browser notes the refusal it was sent; that one is expected here.
+    expect(problems.every((p) => p.includes("409"))).toBe(true);
+    problems.length = 0;
+  }, 60000);
+
+  it("starts a run for a story with the kinds ticked, and follows it to its page", async () => {
+    const page = await open();
+    await page.goto(`${serving.url}#/new`);
+    await page.locator("#story").fill("AB#12");
+    expect(await page.locator("#request").inputValue()).toBe(
+      "Write and run the tests for story AB#12",
+    );
+    // The config's kinds are ticked; the later ones cannot be.
+    expect(await page.locator("input[name=kind]:checked").count()).toBe(2);
+    expect(await page.locator("input[name=later]:disabled").count()).toBeGreaterThan(0);
+    expect(await page.locator("#budget").textContent()).toContain("15 steps");
+    await page.locator("input[name=kind][value=accessibility]").uncheck();
+    await page.locator("input[name=server][value=memory]").check();
+    await page.getByRole("button", { name: "Start the run" }).click();
+    await expect.poll(() => spawned.length).toBe(1);
+    const args = spawned[0]!.args;
+    expect(args.slice(0, 2)).toEqual(["run", "Write and run the tests for story AB#12"]);
+    expect(args.slice(args.indexOf("--kinds"), args.indexOf("--kinds") + 2)).toEqual([
+      "--kinds",
+      "functional",
+    ]);
+    expect(args.slice(args.indexOf("--add-servers"))).toEqual(["--add-servers", "memory"]);
+    await expect.poll(() => page.locator("main h1").textContent()).toBe("Starting the run");
+    // The run names itself; the page goes to it. Here it is the run on disk.
+    spawned[0]!.child.stderr.write('aqa run 20261201T100000Z-aaaaaaaa: "x"\n');
+    await expect
+      .poll(() => page.url(), { timeout: 15000 })
+      .toContain("#/run/20261201T100000Z-aaaaaaaa");
+    await expect.poll(() => page.locator("#events li").count()).toBeGreaterThan(40);
+    await page.close();
+    expect(problems).toEqual([]);
+  }, 60000);
+});

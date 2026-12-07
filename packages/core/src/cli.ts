@@ -1,3 +1,4 @@
+import { CANDIDATES_DIR } from "./visual/baselines.js";
 import { replayRules } from "./replay/rules.js";
 import { StageTracker } from "./runtime/stages.js";
 import {
@@ -31,6 +32,7 @@ import { resolveModelPlugins } from "./runtime/plugins.js";
 import type { TokenSource } from "./runtime/token.js";
 import { Ledger, newRunId, APPROVALS_DIR } from "./ledger/ledger.js";
 import { runLoop } from "./runtime/loop.js";
+import { describeProject, projectVersion } from "./runtime/project-version.js";
 import { buildModel, describeModel, credentialVarFor } from "./runtime/provider.js";
 import { TerminalApprover, FileApprover } from "./runtime/approvers.js";
 import { storyToTestsSkill } from "./skills/story-to-tests.js";
@@ -50,8 +52,11 @@ import { normId, TRACKERS, type Tracker } from "./design/ids.js";
 import { TcgTools } from "./mcp/adapters/tcg.js";
 import { SynthdataTools } from "./mcp/adapters/synthdata.js";
 import { DocsTools } from "./mcp/adapters/docs.js";
+import { MemoryTools } from "./mcp/adapters/memory.js";
 import { generateSeed, renderSeed } from "./seed/seed.js";
 import { buildIndex, readIndex, renderIndex } from "./knowledge/build.js";
+import { FACT_KINDS } from "./memory/facts.js";
+import { readFacts, rebuildMemory, renderList, renderRebuild, renderWhy } from "./memory/store.js";
 import { barsMissed, evaluate, readRun, renderEval, runFolders } from "./report/eval.js";
 import { GoldError, parseGold } from "./report/eval-gold.js";
 import { renderEvalHtml } from "./report/eval-html.js";
@@ -59,7 +64,9 @@ import { DEFAULT_PRICES, parsePrices, PriceError } from "./report/eval-prices.js
 import { HealTools } from "./mcp/adapters/heal.js";
 import { SummaryTools } from "./mcp/adapters/summary.js";
 import { TestDesignTools } from "./mcp/adapters/test-design.js";
-import type { TestType } from "./design/test-design.js";
+import { TEST_TYPES, type TestType } from "./design/test-design.js";
+import { startServer } from "./serve/server.js";
+import { spawn } from "node:child_process";
 import { DefectProfileTools } from "./mcp/adapters/defect-profile.js";
 import { ScopedGate, matchesAny } from "./governance/policy.js";
 import { mask, scrub } from "./governance/scrub.js";
@@ -112,7 +119,7 @@ declare const __AQA_COMMIT__: string | undefined;
 export const COMMIT = typeof __AQA_COMMIT__ === "string" ? __AQA_COMMIT__ : "unknown";
 
 /** In-process adapters, by `--servers` name. */
-export const LOCAL_SERVERS = ["fs", "bdd2pw", "pw", "tcg", "synthdata", "jira", "docs"];
+export const LOCAL_SERVERS = ["fs", "bdd2pw", "pw", "tcg", "synthdata", "jira", "docs", "memory"];
 /**
  * `tcg` and `synthdata` are site-specific (they need TCG_URL, and SYNTHDATA_CMD
  * or SYNTHDATA_CLI), so they are opt-in rather than on by default.
@@ -172,6 +179,18 @@ Usage:
       by itself, so what a run was told always has a record. Run reports, failure
       snapshots, credential files and node_modules are never indexed.
 
+  aqa memory rebuild [--ledger .aqa]
+  aqa memory list [--kind <kind>] [--ledger .aqa]
+  aqa memory why <key> [--ledger .aqa]
+      What earlier runs observed, rebuilt from their ledgers and from nothing else:
+      a test whose result changed with nothing changed in between (flaky-test), the
+      tests each story had when the suite was last green (story-tests), a locator
+      repair after which the test passed (repair-worked), and a repair a person
+      denied (repair-denied). rebuild writes <ledger>/memory/facts.jsonl; the same
+      ledgers always give the same file. list prints each fact with its key; why
+      prints one fact, what confirmed it and the ledger events it was learned from.
+      No model is called. No run reads these facts yet.
+
   aqa eval [<runs>...] --gold <gold.json> [--on <runs>] [--off <runs>] [--ledger .aqa]
            [--prices <prices.json>] [--out eval.json] [--html eval.html] [--skip-retrieval]
       Score recorded runs, and the document search, against a gold file — offline: no
@@ -191,7 +210,8 @@ Usage:
   aqa run "<request>" --config <ai-quality.config.yaml> [--ledger .aqa]
           [--approval terminal|file] [--approval-timeout <seconds>]
           [--skill story-to-tests|defect-profile] [--work-item <id>] [--dry-run]
-          [--tracker ado|jira] [--servers ...] [--workspace .] [--env .env] [--fresh]
+          [--tracker ado|jira] [--servers ...] [--add-servers ...] [--kinds ...]
+          [--workspace .] [--env .env] [--fresh]
       Run the agent loop. For story-to-tests (the default) the work item comes from
       the request ("AB#1") unless --work-item says otherwise, and must be in
       agent.scope.work_items. defect-profile takes no work item: it reads the
@@ -204,6 +224,13 @@ Usage:
       (Cloud) or JIRA_PAT (Data Center) in .env; a number means Azure DevOps.
       --dry-run: load config, connect servers, list tools with their gate class,
       make no model or tool calls, exit 0.
+      --servers: add "memory" to the list to offer the read-only memory.recall tool,
+      which answers from the ledgers of earlier runs (off unless named).
+      --add-servers: names added to the default list (or to --servers), for example
+      "docs,memory", without having to repeat the list.
+      --kinds: the kinds of test for this one run, in place of agent.test_types — for
+      example "functional,accessibility". A different set is a different design: the
+      story is designed and approved again.
       --fresh (evaluation only): design and author the story from scratch — earlier
       runs and existing coverage are ignored. The run stops at once if the story's
       scenarios are still in the feature file; move them aside first.
@@ -211,6 +238,17 @@ Usage:
       with decision:null; set "decision" to "approved" or "denied" (and optionally "by")
       to answer. Silence past --approval-timeout (default 1800s) counts as denied.
       Exit codes: 0 done, 1 error, 2 blocked, 3 refused, 4 budget.
+
+  aqa serve --config <ai-quality.config.yaml> [--workspace .] [--ledger .aqa] [--env .env]
+            [--port 4317] [--no-open]
+      Open the project in a web page on this machine: start a run, answer its approvals,
+      and read the runs, coverage, evaluation and memory. The page is served on 127.0.0.1
+      only and is another reader of the run ledgers: it holds nothing of its own. A run
+      started there is an ordinary aqa run with --approval file. Settings saved there are
+      written to the config file after the change is shown; keys and passwords stay in
+      .env and are never read or shown. --port: fails if that port is in use (without
+      it, the next free port from 4317 is taken); 0 lets the system pick. Ctrl+C stops
+      it, and stops the runs started from the page.
 
   aqa --version | -v      aqa --help | -h
 `;
@@ -234,7 +272,9 @@ export async function main(argv: string[], io: CliIo = stdio()): Promise<number>
     if (cmd === "seed") return await seed(rest, io);
     if (cmd === "index") return await index(rest, io);
     if (cmd === "eval") return await evalCommand(rest, io);
+    if (cmd === "memory") return memory(rest, io);
     if (cmd === "run") return await run(rest, io);
+    if (cmd === "serve") return await serve(rest, io);
     io.err(`Unknown command: ${cmd}\n\n${USAGE}`);
     return 1;
   } catch (e) {
@@ -434,6 +474,8 @@ async function buildTooling(
    * project that has not asked for document search never gets the tool.
    */
   knowledge?: AgentConfig["knowledge"],
+  /** The run being started, so `memory.recall` reads the runs before it and not itself. */
+  currentRunId?: string,
 ): Promise<{
   specs: ServerSpec[];
   tools: ToolClient;
@@ -443,10 +485,14 @@ async function buildTooling(
   loadDotEnv(flag(args, "--env") ?? ".env");
   const env = readRuntimeEnv(process.env, { requireAnthropic: false });
   const workspace = resolve(flag(args, "--workspace") ?? ".");
-  const wanted = (flag(args, "--servers") ?? defaultServers)
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const wanted = [
+    ...new Set(
+      `${flag(args, "--servers") ?? defaultServers},${flag(args, "--add-servers") ?? ""}`
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  ];
 
   const specs: ServerSpec[] = [];
   for (const w of wanted) {
@@ -507,7 +553,16 @@ async function buildTooling(
     : await (async () => {
         const mcp = new McpToolClient(specs, DEFAULT_MANIFEST);
         const clients: ToolClient[] = specs.length > 0 ? [mcp] : [];
-        if (wanted.includes("fs")) clients.push(new FsTools(workspace));
+        if (wanted.includes("fs"))
+          clients.push(
+            new FsTools(workspace, {
+              records: [
+                resolve(flag(args, "--ledger") ?? ".aqa"),
+                // The pictures waiting for a person, and the index of them.
+                resolve(workspace, CANDIDATES_DIR),
+              ],
+            }),
+          );
         if (wanted.includes("bdd2pw")) {
           // The pair, or neither. bdd2pw will not send a prompt without the
           // sidecar, and this runtime will not ask it to: a provider set
@@ -552,6 +607,9 @@ async function buildTooling(
           );
         if (wanted.includes("docs") && knowledge)
           clients.push(new DocsTools(workspace, resolve(flag(args, "--ledger") ?? ".aqa")));
+        // What earlier runs observed (3.0.0). Off unless --servers names it.
+        if (wanted.includes("memory"))
+          clients.push(new MemoryTools(resolve(flag(args, "--ledger") ?? ".aqa"), currentRunId));
         return { tools: new CompositeTools(clients), close: () => mcp.close() };
       })();
   return { specs, ...built, workspace };
@@ -620,6 +678,24 @@ export async function run(args: string[], io: CliIo, deps: ToolingDeps = {}): Pr
   }
 
   const config = await loadAgentConfig(configPath);
+  // The kinds of test for this one run. Set on the config itself, so the run's
+  // config hash and the story's fingerprint say what the run was really given.
+  const kinds = flag(args, "--kinds");
+  if (kinds !== undefined) {
+    const list = kinds
+      .split(",")
+      .map((k) => k.trim())
+      .filter(Boolean);
+    const known: readonly string[] = TEST_TYPES;
+    const unknown = list.filter((k) => !known.includes(k));
+    if (list.length === 0 || unknown.length > 0) {
+      io.err(
+        `aqa run: --kinds ${unknown.length > 0 ? `has unknown kind(s) ${unknown.join(", ")}` : "names no kind"} (known: ${TEST_TYPES.join(", ")})\n`,
+      );
+      return 1;
+    }
+    config.test_types = list;
+  }
 
   if (!dryRun)
     return live(request, args, config, io, deps, {
@@ -849,6 +925,7 @@ async function live(
     config.llm_fallback,
     tracker === "jira" ? JIRA_SERVERS : DEFAULT_SERVERS,
     config.knowledge,
+    ledger.runId,
   );
   try {
     const planName = config.scope.test_plans[0];
@@ -869,6 +946,9 @@ async function live(
     // prompt of a run that has the tool, so a run without it reads as before.
     const docsOffered = (await mcpTools.listTools()).some(
       (t) => t.server === "docs" && t.name === "search",
+    );
+    const memoryOffered = (await mcpTools.listTools()).some(
+      (t) => t.server === "memory" && t.name === "recall",
     );
     const skill =
       skillName === "defect-profile"
@@ -893,6 +973,8 @@ async function live(
             ...(args.includes("--fresh") ? { fresh: true } : {}),
             ...(examplesOffered ? { examplesOffered: true } : {}),
             ...(docsOffered ? { docsOffered: true } : {}),
+            ...(memoryOffered ? { memoryOffered: true } : {}),
+            ...(config.agents === "split" ? { agents: "split" as const } : {}),
             // The document index as it is now, for a design carried from an
             // earlier run that cites a passage of it.
             knowledgePassages: () => {
@@ -945,6 +1027,23 @@ async function live(
         warn: (m) => io.err(`aqa: ${scrub(m).text}\n`),
       });
 
+    // A model of its own for an agent (`agent.models`): the same provider and
+    // credential, another model name.
+    const models: Record<string, ReturnType<typeof buildModel>> = {};
+    if (!deps.buildModel)
+      for (const [agent, name] of Object.entries(config.models ?? {}))
+        models[agent] = buildModel({
+          config: config.model,
+          env,
+          promptVersion: config.prompt_version,
+          modelOverride: name,
+          ...(config.budgets.maxOutputTokens
+            ? { maxOutputTokens: config.budgets.maxOutputTokens }
+            : {}),
+          ...(tokenSource ? { tokenSource } : {}),
+          warn: (m) => io.err(`aqa: ${scrub(m).text}\n`),
+        });
+
     io.err(`aqa run ${ledger.runId}: "${request}"\n`);
     io.err(
       `aqa: skill ${skill.name}, ${
@@ -969,6 +1068,10 @@ async function live(
           "but no plan or suite (this account has no Test Plans access level)\n",
       );
     io.err(`aqa: ledger ${ledger.dir}\n`);
+    const project = projectVersion(workspace, {
+      exclude: [resolve(flag(args, "--ledger") ?? ".aqa")],
+    });
+    if (project) io.err(`aqa: project at ${describeProject(project)}\n`);
 
     // A live line per interesting event.
     //
@@ -989,7 +1092,9 @@ async function live(
         commit: COMMIT,
         ...(ownBdd2pw()?.version ? { bdd2pw: ownBdd2pw()?.version as string } : {}),
       },
+      ...(project ? { project } : {}),
       model,
+      ...(Object.keys(models).length > 0 ? { models } : {}),
       tools,
       gate: new ScopedGate(config.policy, config.scope, { sandbox: env.sandbox }),
       approver,
@@ -1031,12 +1136,83 @@ function positional(args: string[]): string[] {
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
     if (a.startsWith("--")) {
-      if (a !== "--dry-run" && a !== "--fresh") i++; // skip the value of a --flag value pair
+      if (a !== "--dry-run" && a !== "--fresh" && a !== "--no-open") i++; // skip the value of a --flag value pair
       continue;
     }
     out.push(a);
   }
   return out;
+}
+
+/**
+ * `aqa serve`: the project in a web page on this machine (src/serve/server.ts).
+ * Returns when the process is told to stop.
+ */
+export async function serve(
+  args: string[],
+  io: CliIo,
+  hooks: { stopped?: Promise<void>; started?: (url: string) => void } = {},
+): Promise<number> {
+  const configPath = flag(args, "--config");
+  if (!configPath) return (io.err("aqa serve: --config <ai-quality.config.yaml> is required\n"), 1);
+  if (!existsSync(resolve(configPath)))
+    return (io.err(`aqa serve: no config file at ${resolve(configPath)}\n`), 1);
+  const given = flag(args, "--port");
+  const port = given === undefined ? 4317 : Number(given);
+  if (!Number.isInteger(port) || port < 0 || port > 65535)
+    return (io.err("aqa serve: --port must be a port number, or 0 for any free one\n"), 1);
+  const envFile = flag(args, "--env");
+  let serving;
+  try {
+    serving = await startServer({
+      ctx: {
+        configFile: resolve(configPath),
+        workspace: resolve(flag(args, "--workspace") ?? "."),
+        ledgerRoot: resolve(flag(args, "--ledger") ?? ".aqa"),
+        liveLine,
+      },
+      version: VERSION,
+      port,
+      searchPorts: given === undefined,
+      ...(envFile ? { envFile: resolve(envFile) } : {}),
+      // The same node, the same flags and the same CLI file that is running now.
+      cli: { command: process.execPath, args: [...process.execArgv, process.argv[1] ?? ""] },
+    });
+  } catch (e) {
+    return (io.err(`aqa serve: ${(e as Error).message}\n`), 1);
+  }
+  io.out(`aqa serve: ${serving.url}\n`);
+  io.err("aqa serve: this machine only (127.0.0.1). Ctrl+C stops it.\n");
+  hooks.started?.(serving.url);
+  if (!args.includes("--no-open")) openInBrowser(serving.url);
+  await (hooks.stopped ??
+    new Promise<void>((done) => {
+      process.once("SIGINT", () => done());
+      process.once("SIGTERM", () => done());
+    }));
+  await serving.close();
+  return 0;
+}
+
+/** Best effort: a machine with no browser to open still has the address printed. */
+function openInBrowser(url: string): void {
+  try {
+    const [command, commandArgs] =
+      process.platform === "win32"
+        ? ["cmd", ["/c", "start", "", url]]
+        : process.platform === "darwin"
+          ? ["open", [url]]
+          : ["xdg-open", [url]];
+    const child = spawn(command as string, commandArgs as string[], {
+      stdio: "ignore",
+      detached: true,
+      windowsHide: true,
+    });
+    child.on("error", () => undefined);
+    child.unref();
+  } catch {
+    /* the address is on the terminal */
+  }
 }
 
 // Only run when invoked as the CLI entry (tsup banner adds the shebang).
@@ -1485,6 +1661,53 @@ export async function index(args: string[], io: CliIo): Promise<number> {
   }
   io.out(renderIndex(result));
   return 0;
+}
+
+/**
+ * `aqa memory`: the facts earlier runs support, rebuilt from their ledgers. See
+ * USAGE and memory/facts.ts. Offline: it reads ledgers and writes one folder.
+ */
+export function memory(args: string[], io: CliIo): number {
+  const [action, ...rest] = args;
+  const ledgerRoot = resolve(flag(rest, "--ledger") ?? ".aqa");
+  if (action === "rebuild") {
+    if (!existsSync(join(ledgerRoot, "runs"))) {
+      io.err(`aqa memory: no runs under ${ledgerRoot}\n`);
+      return 1;
+    }
+    io.out(renderRebuild(rebuildMemory({ ledgerRoot, version: packageVersion() })));
+    return 0;
+  }
+  if (action === "list" || action === "why") {
+    const read = readFacts(ledgerRoot);
+    if (!read.ok) {
+      io.err(`aqa memory: ${read.message}\n`);
+      return 1;
+    }
+    if (action === "list") {
+      const kind = flag(rest, "--kind");
+      if (kind !== undefined && !(FACT_KINDS as readonly string[]).includes(kind)) {
+        io.err(`aqa memory: --kind is one of ${FACT_KINDS.join(", ")}\n`);
+        return 1;
+      }
+      io.out(renderList(read.facts, kind));
+      return 0;
+    }
+    const key = positional(rest)[0];
+    if (!key) {
+      io.err("aqa memory why: give the key of a fact; aqa memory list prints them\n");
+      return 1;
+    }
+    const fact = read.facts.find((f) => f.key === key);
+    if (!fact) {
+      io.err(`aqa memory: no fact with the key ${key}; aqa memory list prints them\n`);
+      return 1;
+    }
+    io.out(renderWhy(fact, ledgerRoot));
+    return 0;
+  }
+  io.err("aqa memory: use rebuild, list or why\n");
+  return 1;
 }
 
 /** Flags of `aqa eval` that take a value, so what follows one is not read as a run folder. */

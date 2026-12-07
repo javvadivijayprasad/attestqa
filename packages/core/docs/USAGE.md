@@ -42,7 +42,7 @@ aqa --version
 
 For VS Code, install **attestqa** from the Marketplace (publisher `vijaypjavvadi`), or run
 `code --install-extension vijaypjavvadi.attestqa-vscode`. The extension drives the `aqa` you just
-installed; it does not bundle its own copy. See [section 8](#8-in-vs-code).
+installed; it does not bundle its own copy. See [section 9](#9-in-vs-code).
 
 ---
 
@@ -272,11 +272,47 @@ agent:
 - **`policy`** says _what_ it may do. Leave `write_record: ask` unless you have decided otherwise —
   it is what makes filing a bug wait for you.
 - **`test_types`** are the kinds of test every design must cover, or exclude with a reason.
+  Seven kinds are known: `functional`, `security`, `accessibility`, `confirmation`, and from 3.0.0
+  `responsive`, `cross-browser` and `visual` (below). A kind you do not list is never designed,
+  and a project that lists none of the three new ones runs exactly as it did.
   `accessibility` needs `@axe-core/playwright` in the Playwright project. `confirmation` means
   re-testing a known bug.
 
 No secrets go in this file: it is meant to be committed. A header that looks like a credential
 (`Authorization`, `api-key`, `token`…) is refused when the config loads.
+
+### 3.3a Responsive, cross-browser and visual tests
+
+Add any of the three to `test_types`. Like accessibility, they are asked for by the project, not by
+one acceptance criterion: an item of these kinds may cover the story as a whole and cite the config
+as its source. It does not stand in for the test of a criterion.
+
+| Kind            | What the design item must say                                                                                   | What is checked about the test                                                                                                               |
+| --------------- | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `responsive`    | each viewport as width x height (`390x844`), and in its rationale what changes on the page at that width        | the test sets each of those widths itself (`page.setViewportSize`)                                                                           |
+| `cross-browser` | at least two of chromium, firefox, webkit, and only browsers your `playwright.config.ts` has a project for      | the test does not branch on the browser or skip itself; the run reports its result per browser, and a browser it did not run in is reported |
+| `visual`        | the approved image by name (`booking-summary.png`) and what is in it                                            | the test compares with that image (`toHaveScreenshot`), with no tolerance the design does not state by name and number (`maxDiffPixelRatio 0.01`) |
+
+**Cross-browser runs in the browsers your project runs.** Playwright runs every test once per
+project in `playwright.config.ts`. attestqa does not add browsers to that file: a design that names
+a browser the config has no project for is sent back before you see it, saying which browsers the
+project runs. Each test's row in the result lists its outcome per browser, and a failure says which
+browsers it failed in.
+
+**An approved image is yours to approve.** Left alone, Playwright writes a missing image on the
+first run and passes against it on the second, so the first picture ever taken would become the
+standard with nobody having looked at it. attestqa does not allow that: no run of the suite creates
+or changes an approved image. The first run of a visual test fails for want of an image, and the
+picture it took is kept as a candidate under `.aqa-report/snapshot-candidates/`. The agent then
+asks you (`pw.approve_snapshots`): the request names each picture's file, and for a changed image
+the approved one and Playwright's picture of the difference. Open them, then approve or deny.
+Approved, that exact picture becomes the image the test is compared against: if the file changed
+after you were asked, nothing is written. Denied, nothing is
+written, the test stays failing and is reported, and the same image is not put to you again in that
+run. This approval is asked whatever `policy.write_workspace` says.
+
+If you already keep Playwright screenshots, they are left as they are. What changes is that a run
+through attestqa no longer adds or updates one by itself.
 
 ### 3.4 Check it — a dry run
 
@@ -418,8 +454,13 @@ aqa run "<request>" --config <file>
     [--approval-timeout <secs>]   file mode only; default 1800
     [--skill story-to-tests|defect-profile]
     [--servers ...]               tool servers to start (default: the tracker's set)
+    [--add-servers docs,memory]   names added to that set, without repeating it
+    [--kinds functional,...]      the kinds of test for this one run, in place of agent.test_types
     [--dry-run]
 ```
+
+`--kinds` changes what the run is asked for, so it is a different design: a story whose design was
+approved with other kinds is designed and approved again.
 
 `defect-profile` reads the project's closed bugs once and writes a profile that later story runs use
 to aim their designs. It reads Azure DevOps by default. For Jira:
@@ -474,6 +515,65 @@ Re-judges every proposal a past run made against the rules as they are now, offl
 any decision that would change and whether the run's end point leaves a way forward. Useful after
 upgrading attestqa, and when a run ended `blocked` and you want to know whether an upgrade fixes it.
 Exit 2 means a rule deadlock was found.
+
+### Memory — what have earlier runs observed?
+
+```bash
+aqa memory rebuild --ledger .aqa
+aqa memory list --ledger .aqa
+aqa memory why "<key>" --ledger .aqa
+```
+
+`aqa memory rebuild` reads every run under the ledger folder and writes the facts those runs
+support to `<ledger>/memory/facts.jsonl`. It calls no model and reads nothing but the ledgers, so
+the file can be deleted and built again, and the same runs always give the same file.
+
+| Fact | What it says | What confirmed it |
+| --- | --- | --- |
+| `flaky-test` | A test's result changed between two runs of the suite with nothing changed in between: inside one run of the agent (no file written, no scaffold, no browser action, no command), or from one run to the next when both started from the same version of your project | The suite's two results. `aqa memory why` says which of the two cases it was |
+| `story-tests` | The tests a story had the last time the suite was green: its `@story` scenarios that had a passing test of the same name | The suite's result and the feature file as the run saw it |
+| `repair-worked` | A locator was repaired to a candidate read from the page, and the test passed in the next suite run | The suite's result; and a person's approval when repairs wait for one (`agent.approve_repairs`) |
+| `repair-denied` | A person denied a locator repair, with their reason | The denial |
+
+Nothing the agent wrote or said is a fact. `aqa memory list` prints each fact under its key
+(`--kind flaky-test` narrows it); `aqa memory why` prints one fact, what confirmed it and each
+ledger event it was learned from, so any fact can be checked with `aqa replay`.
+
+**Flaky across runs.** From 3.0.0 a run records the version of your project it started from: the
+git commit, and a hash of the files in the workspace that differ from it (the run prints
+`aqa: project at <commit>`). Two runs are compared only when that version and the configuration are
+the same in both, and only on results from before either run changed anything. So a test you or
+the agent edited between two runs is never called flaky for giving a different result. Three
+limits: runs recorded before 3.0.0 are not compared, because they did not record the version; a
+workspace that is not in a git repository records none; and the version of the application the
+tests run against is not known, so a new deployment between two runs can look like a flaky test.
+`aqa memory why` marks these facts as confirmed across runs for that reason.
+
+**Letting a run ask.** Add `memory` to `--servers` and the agent gets one more tool,
+`memory.recall`:
+
+`aqa run "…" --config ai-quality.config.yaml --servers ado,playwright,fs,bdd2pw,pw,memory`
+
+When a test fails, the agent asks what earlier runs saw of that test and of the locator that
+failed, and gets back at most six facts, each with what confirmed it, the date it was last seen
+and the ledger events behind it. Three things it is for: a test known to be unstable is said to be
+so in the run's closing note; a repair a person denied is not proposed again; a repair that worked
+before is one candidate, used only when the page as it is now offers it too.
+
+- It is off unless `--servers` names it. A run without it is the same as before.
+- It only reads. There is no tool that writes a fact, and from 3.0.0 the agent's file tool refuses
+  to write inside the ledger folder, so a run cannot plant one either.
+- It answers from the ledgers themselves, not from `facts.jsonl`, so there is nothing to rebuild
+  first and nothing stale. `aqa memory rebuild` is for you to read.
+- The call and its whole result are in the run's ledger, so `aqa replay` shows what a run was told.
+- A fact decides nothing. Triage, the bug rules and the final check judge the run's own results
+  exactly as before; a test recorded as unstable that keeps failing is still reported.
+
+What it does not do: a fact carries the date it was last seen, but is not withdrawn when the test
+or the page changes afterwards. Whether memory lowers the steps, the cost or the wrong bug reports
+of a run has not been measured yet. A test that failed because the application could not be
+reached is not counted as flaky. A Scenario Outline's tests are not listed under `story-tests`,
+because their names carry the example values.
 
 ### Eval — does the document search help, and is it right?
 
@@ -547,7 +647,9 @@ refusal at least 80%, wrong refusal and stale passages at most 10%. Each is mark
 or not measured. Exit 0 when no measured bar is missed, 3 when one is, 1 on an error.
 
 Cost needs a price for the model. The package knows one (`claude-sonnet-4-6`, as read on
-31 Oct 2026); for any other, the report leaves cost blank and says so, until you give a table:
+31 Oct 2026); for any other, the report leaves cost blank and says so, until you give a table. A
+run in which an agent had its own model (`agent.models`) is priced model by model, and has no cost
+until every one of its models has a price:
 
 ```json
 { "asOf": "2026-11-16", "source": "the vendor's price page",
@@ -595,9 +697,134 @@ A story typically costs well under a dollar of model usage; a blocked run costs 
 successful one because each cycle re-reads the context. To spend less: lower `budgets.steps`, keep
 `scope.work_items` narrow, and use `--dry-run` after config changes.
 
+**Keeping part of the budget for repairs.** A run has one budget of steps and tokens. A stage that
+gets stuck can spend all of it, and a locator that breaks afterwards then has no turn left to be
+repaired in. To keep some back:
+
+```yaml
+agent:
+  budgets:
+    steps: 120
+    tokens: 1500000
+    reserve:
+      heal: { steps: 15, tokens: 200000 }
+```
+
+The stages other than repair may then use at most 105 steps and 1,300,000 tokens between them. The
+repair stage can use what they leave as well as its own 15. When nothing needs repairing the
+reserve is not spent: the run ends at 105 steps with 15 unused, so set the total with that in mind.
+The end of the run prints how the budget was split, and the same figures are in the ledger's `end`
+event. It does not make a run cheaper and does not fix whatever made a stage get stuck. Without
+`reserve`, or with zeros, a run is budgeted exactly as before.
+
+**Several agents instead of one (3.0.0, off by default).** A run normally has one agent that reads
+the whole method on every turn, and a second, the repair agent, that takes over when a locator
+breaks. With
+
+```yaml
+agent:
+  agents: split
+```
+
+the rest of the work is divided the same way among four more:
+
+| Agent       | When it has the run                                                                                  | What it cannot do                                         |
+| ----------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `author`    | until a person has approved the test design                                                          | write a file, run the suite, file a bug                   |
+| `implement` | from the approval until the suite has run in full, and again while a design item has no test         | change the design, file a bug, write the tracker's record |
+| `execute`   | once the suite has run: while a failing or unfinished test can be put right, and when it is green    | change the design, regenerate the spec                    |
+| `heal`      | when a test failed on a locator (as before, with or without the split)                               | anything but repair that locator                          |
+| `defect`    | when tests still fail and none can be put right: each is quarantined, out of repairs or has its bug  | edit a file, run the suite                                |
+
+attestqa chooses the agent from what the run has recorded, turn by turn. The model does not choose
+and cannot hand over. Each agent is shown only its own tools and its own steps of the method (a
+quarter to a half of the whole text, so a turn reads less), and the run's live lines and its record
+say which agent had each turn and why. Every rule, approval and refusal is the same as with one
+agent. If the checker at the end finds something missing, the one retry it allows is given every
+tool, so nothing it asks for is out of reach.
+
+Two things come with it, both optional:
+
+```yaml
+agent:
+  agents: split
+  models: # a cheaper model for an agent whose work is simple; same provider as agent.model
+    defect: claude-haiku-4-5
+    heal: claude-haiku-4-5
+  budgets:
+    steps: 120
+    tokens: 1500000
+    stages: # the most one agent may use; the run ends when an agent reaches its own
+      author: { steps: 20, tokens: 300000 }
+      defect: { steps: 10 }
+```
+
+`models.heal` and `budgets.stages.heal` work without `agents: split`, because the repair agent
+always exists; the other names need it. The end of the run prints what each agent used.
+
+What has and has not been shown. The 222 recorded runs on this machine were replayed against the
+split: of 6,338 calls the single agent made in 5,440 turns, 186 would not have been offered, and
+161 of those were calls a rule refused when they were made (running the suite before the design was
+approved, regenerating a spec that already had tests, editing a quarantined test). 14 were repeats
+the run stopped anyway, and 11 went through. A real model has not yet been run with the split: how
+well each smaller set of instructions works, and what a run then costs, is not measured. Try it on
+one story before you rely on it, and leave the key out to go back.
+
 ---
 
-## 8. In VS Code
+## 8. In a web page: `aqa serve`
+
+```bash
+aqa serve --config ai-quality.config.yaml --workspace . --ledger .aqa
+```
+
+This opens the project in your browser, at an address on this machine (`http://127.0.0.1:4317/`
+unless that port is taken). It is for the person at this machine: it does not listen on the network,
+and it is not a server for a team.
+
+| Screen     | What it is for                                                                                                                                               |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| New run    | Name the story, tick the kinds of test, start. The kinds are ticked as the config has them; kinds that come in a later release are listed and cannot be ticked. |
+| Runs       | Every run in the ledger, newest first, with its status.                                                                                                      |
+| A run      | Its stages as the terminal prints them, its counts, every ledger event (select a line to see the event itself), and any approval waiting for you.            |
+| Coverage   | What `aqa coverage` prints: each story's design items, the test for each, and its last result.                                                               |
+| Evaluation | The page `aqa eval --html` writes, from the `eval.json` in the ledger folder or the workspace.                                                               |
+| Memory     | What `aqa memory list` prints, worked out from the ledgers when the screen opens.                                                                            |
+| Settings   | The kinds of test, the budget and what is kept of it for repairs, and what a person approves.                                                                |
+
+**Approvals.** When a run asks for an approval, "Waiting for you" appears at the top with a count.
+The request is shown as the terminal shows it: the summary, the runtime's note about it (for a test
+design: which items are new, which are already tested, which changed), and each call with its
+arguments. Approve, or deny with a reason. The answer is written to the same approval file that
+`--approval file` reads (§4), so answering here, in VS Code, or by editing the file are the same
+act, and whoever answers first is the answer. A request the run stopped waiting for (nobody
+answered in time, or the run has ended) is shown as closed and cannot be answered.
+
+**Starting a run.** The page starts `aqa run` as its own process with `--approval file`, exactly as
+you would from a terminal. A run stopped by the scope check, a missing credential or a bad config
+says so on the page in the words the terminal would have used. Stopping `aqa serve` (Ctrl+C) stops
+the runs that were started from the page. A run stopped from the page, or whose process died,
+shows as _stopped_; a run started from a terminal and killed there still shows as running,
+because its record has no end and the page cannot tell.
+
+**Settings.** A change is shown first as the lines that would change in the config file, and written
+only when you save it. Comments and every other line of the file stay as they are. A value the
+config loader would refuse is refused with the loader's message, and a file that was edited since
+the page read it is not overwritten. A JSON config is shown but not edited. Keys and passwords are
+not on this screen and are never read by it: they stay in `.env`.
+
+```
+aqa serve --config <file>
+    [--workspace .] [--ledger .aqa] [--env .env]
+    [--port 4317]     a named port must be free; without it the next free one is taken; 0 = any
+    [--no-open]       print the address, do not open a browser
+```
+
+What keeps it to this machine and this page is in TECHNICAL.md ("`aqa serve`").
+
+---
+
+## 9. In VS Code
 
 The extension runs the same `aqa` with the same rules; it adds no rules of its own and removes none.
 
@@ -625,7 +852,7 @@ If `aqa` is not found, the extension offers to install it or to point at an exis
 
 ---
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
 Every entry here happened during development.
 
@@ -667,7 +894,7 @@ by hand in the workspace.
 
 ---
 
-## 10. In CI
+## 11. In CI
 
 ```bash
 aqa run "Write tests for SHOP-12" --config ai-quality.config.yaml \
@@ -686,7 +913,7 @@ inside your organisation.
 
 ---
 
-## 11. Security, in short
+## 12. Security, in short
 
 Credentials live only in `.env` or your shell, reach tool servers through the environment (never
 the command line), and never appear in the ledger. Values that look like e-mail addresses, IPs or

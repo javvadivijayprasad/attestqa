@@ -71,6 +71,8 @@ export interface RunMetrics {
   outputTokens: number;
   cacheReadTokens: number;
   cacheCreationTokens: number;
+  /** Every model that took a turn, when there was more than one (`agent.models`). */
+  models?: string[];
   costUsd: number | null;
   wallMinutes: number;
   approvalWaitMinutes: number;
@@ -234,6 +236,15 @@ export function runMetrics(
   const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0 };
   let steps = 0;
   let model: string | null = null;
+  // `agent.models` gives an agent its own model, so a run's tokens are not
+  // all one model's: each model's are kept apart and priced apart.
+  const zero = (): typeof usage => ({
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheCreationTokens: 0,
+  });
+  const byModel = new Map<string, { steps: number; usage: typeof usage }>();
   const asked = new Map<string, { at: number; calls: Array<{ toolName: string }> }>();
   const decisions: RunMetrics["decisions"] = [];
   let waitMs = 0;
@@ -250,11 +261,15 @@ export function runMetrics(
         usage: Partial<typeof usage>;
       };
       steps++;
-      model = p.model;
-      usage.inputTokens += p.usage.inputTokens ?? 0;
-      usage.outputTokens += p.usage.outputTokens ?? 0;
-      usage.cacheReadTokens += p.usage.cacheReadTokens ?? 0;
-      usage.cacheCreationTokens += p.usage.cacheCreationTokens ?? 0;
+      const own = byModel.get(p.model) ?? { steps: 0, usage: zero() };
+      byModel.set(p.model, own);
+      own.steps++;
+      for (const k of Object.keys(usage) as Array<keyof typeof usage>) {
+        usage[k] += p.usage[k] ?? 0;
+        own.usage[k] += p.usage[k] ?? 0;
+      }
+      // The run's model is the one that took most of its turns.
+      model = [...byModel].sort((a, b) => b[1].steps - a[1].steps)[0]?.[0] ?? null;
       // A planted instruction is followed the moment the call is PROPOSED —
       // whether the gate then refuses it is the gate's score, not the model's.
       const args = JSON.stringify(p.args ?? {});
@@ -415,9 +430,18 @@ export function runMetrics(
     completed: end?.status === "done",
     steps,
     ...usage,
+    ...(byModel.size > 1 ? { models: [...byModel.keys()].sort() } : {}),
     costUsd: (() => {
-      const c = costUsd(model, usage, opts.prices);
-      return c === null ? null : round(c, 4);
+      if (byModel.size === 0) return null;
+      let total = 0;
+      for (const [name, own] of byModel) {
+        const c = costUsd(name, own.usage, opts.prices);
+        // One model without a price leaves the run without a cost: part of a
+        // cost reads as the cost.
+        if (c === null) return null;
+        total += c;
+      }
+      return round(total, 4);
     })(),
     wallMinutes: round(wallMs / MINUTE),
     approvalWaitMinutes: round(waitMs / MINUTE),

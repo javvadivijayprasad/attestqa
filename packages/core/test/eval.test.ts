@@ -547,6 +547,34 @@ describe("one run, measured from its ledger", () => {
     });
   });
 
+  it("prices a run with a model per agent model by model", () => {
+    // `agent.models: { heal: <another model> }`: the last turn is the repair agent's.
+    const heal = ev("inference", {
+      model: "small-model",
+      toolName: "fs.replace_in_file",
+      args: {},
+      usage: { inputTokens: 1_000_000, outputTokens: 0 },
+    });
+    const events = [...run({ status: null }), heal];
+    const prices = {
+      ...DEFAULT_PRICES,
+      usdPerMillion: {
+        ...DEFAULT_PRICES.usdPerMillion,
+        "small-model": { input: 0.5, output: 1, cacheRead: 0, cacheWrite: 0 },
+      },
+    };
+    const m = runMetrics("r1", events, { prices });
+    // The three turns of the main model at its price, the repair turn at its own.
+    expect(m.costUsd).toBeCloseTo(0.9 + 0.45 + 0.045 + 0.5, 4);
+    expect(m.model).toBe("claude-sonnet-4-6");
+    expect(m.models).toEqual(["claude-sonnet-4-6", "small-model"]);
+    expect(m.inputTokens).toBe(1_300_000);
+    // Without a price for one of them the run has no cost: part of it would read as all of it.
+    expect(runMetrics("r1", events, { prices: DEFAULT_PRICES }).costUsd).toBeNull();
+    // One model: as before, and no list of models.
+    expect(runMetrics("r1", run(), { prices: DEFAULT_PRICES }).models).toBeUndefined();
+  });
+
   it("leaves what needs gold blank for a story the gold file does not have, or has no values for", () => {
     const m = runMetrics("r1", run(), { prices: DEFAULT_PRICES });
     expect(m).toMatchObject({

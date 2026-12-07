@@ -200,6 +200,16 @@ export function surveyFramework(workspaceDir: string): FrameworkProfile {
   };
 }
 
+/**
+ * The text of this project's Playwright config (the one the survey chose), or
+ * undefined when it has none. For checks that need one fact from the config,
+ * such as which browsers it runs (design/kinds.ts).
+ */
+export function projectConfigText(workspaceDir: string): string | undefined {
+  const chosen = surveyFramework(workspaceDir).configs[0];
+  return chosen ? read(join(workspaceDir, chosen)) : undefined;
+}
+
 function depth(p: string): number {
   return p.split("/").length;
 }

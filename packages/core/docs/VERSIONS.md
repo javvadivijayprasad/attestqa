@@ -13,13 +13,16 @@ Check this table against reality before every release, with the commands below.
 
 | Artefact | Name | Version | Published | Source |
 | --- | --- | --- | --- | --- |
-| Runtime | `attestqa` | **2.6.0** (on npm 3 Dec 2026) | npm | `packages/core/package.json` |
-| Extension | `attestqa-vscode` | **2.6.0** (on the Marketplace 3 Dec 2026) | VS Code Marketplace | `packages/vscode/package.json` |
-| Plug-ins | `@attestqa/provider-bedrock`, `@attestqa/auth-aws`, `@attestqa/auth-azure` | **0.1.0** each (on npm 10 Nov 2026, unchanged by 2.3.0, 2.4.0, 2.5.0 and 2.6.0); versioned independently | npm | `packages/<plug-in>/package.json` |
+| Runtime | `attestqa` | **3.0.0** (on npm 7 Dec 2026) | npm | `packages/core/package.json` |
+| Extension | `attestqa-vscode` | **3.0.0** (on the Marketplace 7 Dec 2026) | VS Code Marketplace | `packages/vscode/package.json` |
+| Plug-ins | `@attestqa/provider-bedrock`, `@attestqa/auth-aws`, `@attestqa/auth-azure` | **0.1.0** each (on npm 10 Nov 2026, unchanged by 2.3.0, 2.4.0, 2.5.0, 2.6.0 and 3.0.0); versioned independently | npm | `packages/<plug-in>/package.json` |
+| Embedder plug-in | `@attestqa/embedder-bedrock` | **0.1.0**, **not published**: built on 4 Dec 2026. No engine version loads an embedder yet, 3.0.0 included; it is published with the first one that does | npm (first publish by hand) | `packages/embedder-bedrock/package.json` |
 | Archive | `attestqa` | every release; cite the concept DOI (see `CITATION.cff`) | Zenodo (GitHub release integration) | `CITATION.cff` |
 
-The next version is built on `release/2.7.0` (ADR-006); nothing is published until its tag. The
-forward plan is in [ROADMAP.md](../../../ROADMAP.md).
+3.0.0 is what was planned as 2.7.0 to 2.11.0, in one release (decided 5 Dec 2026, ADR-009). There
+was no 2.7.0 to 2.11.0. The next version's number and branch are not set yet (ADR-006: the branch
+is cut from `main` once `release/3.0.0` is merged into it); the forward plan is in
+[ROADMAP.md](../../../ROADMAP.md).
 
 One version line (ADR-005, 3 Nov 2026): the product release tag, the runtime and the extension carry the
 same number. They are not technically coupled — the extension reads ledgers the runtime writes — but two
@@ -32,7 +35,8 @@ the copy that ships in the npm package and must say the same). A paper that need
 cites that version's own DOI from its Zenodo page (2.0.1: 10.5281/zenodo.23897787, cited by the
 SoftwareX article; 2.0.2: 10.5281/zenodo.23932981; 2.1.0: 10.5281/zenodo.23979481; 2.2.0: 10.5281/zenodo.24116301;
 2.3.0: 10.5281/zenodo.24249907; 2.4.0: 10.5281/zenodo.24406328;
-2.5.0: 10.5281/zenodo.24727815; 2.6.0: 10.5281/zenodo.24776784).
+2.5.0: 10.5281/zenodo.24727815; 2.6.0: 10.5281/zenodo.24776784;
+3.0.0: 10.5281/zenodo.24937540).
 
 ## What 2.0.x means here
 

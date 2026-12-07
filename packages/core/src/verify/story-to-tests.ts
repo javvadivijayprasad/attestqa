@@ -28,6 +28,9 @@ import {
   type ChangedAtSwitch,
 } from "../design/cases.js";
 import { testsPreExisted } from "../route/route.js";
+import { browsersNotRun } from "../design/kinds.js";
+import { sameTest } from "../design/titles.js";
+import { coverageOf, type TestDesign } from "../design/test-design.js";
 import {
   artefacts,
   asArray,
@@ -193,6 +196,12 @@ export interface StoryToTestsOptions {
    */
   docsOffered?: boolean;
   /**
+   * `memory.recall` is among the tools this run offers (`--servers` names
+   * memory). The text about asking what earlier runs observed is in the prompt
+   * only then.
+   */
+  memoryOffered?: boolean;
+  /**
    * The ids of the passages in the project's document index as it is now, or
    * undefined when there is no index. Read when an earlier run's design is
    * about to be reused: a design that cites a passage no longer there is
@@ -237,6 +246,7 @@ export class StoryToTestsVerifier implements Verifier {
     | "fresh"
     | "examplesOffered"
     | "docsOffered"
+    | "memoryOffered"
     | "knowledgePassages"
   > &
     Pick<
@@ -250,6 +260,7 @@ export class StoryToTestsVerifier implements Verifier {
       | "fresh"
       | "examplesOffered"
       | "docsOffered"
+      | "memoryOffered"
       | "knowledgePassages"
     >;
 
@@ -611,6 +622,17 @@ export class StoryToTestsVerifier implements Verifier {
               { items: t.unmarked },
             ),
           );
+        // A cross-browser item's test ran in every browser the item names
+        // (design/kinds.ts). Which browsers a test runs in is the project's
+        // Playwright config, which its owner changes, not the agent — so this
+        // goes to the reviewer, it is not a gap the run is sent back for.
+        reviewItems.push(
+          ...browsersNotCovered(design, features, lastFullRun(input.events)?.result, {
+            ...(normId(this.opts.workItem) !== undefined
+              ? { story: normId(this.opts.workItem) as string | number }
+              : {}),
+          }).map((x) => `for your review — ${x}`),
+        );
       }
     }
 
@@ -1226,4 +1248,47 @@ export function splitReviewItems(
     fresh: items.filter((x) => !askedBefore.has(x)),
     forReview: items.filter((x) => askedBefore.has(x)),
   };
+}
+
+/**
+ * Cross-browser items whose test did not run in a browser the item names, as
+ * sentences for the reviewer. Read from the last run of the whole suite: a
+ * suite with one Playwright project records no per-browser results, and is
+ * one browser.
+ */
+export function browsersNotCovered(
+  design: TestDesign,
+  features: ReadonlyArray<{ text: string }>,
+  lastRun: unknown,
+  opts: { story?: string | number } = {},
+): string[] {
+  const items = design.items.filter((it) => it.type === "cross-browser");
+  if (items.length === 0 || !lastRun) return [];
+  const rows = asArray(asRecord(lastRun)?.["tests"])
+    .map((r) => asRecord(r))
+    .filter((r): r is Record<string, unknown> => !!r);
+  const out: string[] = [];
+  for (const f of features) {
+    const covered = coverageOf(design, {
+      featureText: f.text,
+      ...(opts.story !== undefined ? { story: opts.story } : {}),
+    });
+    for (const it of items) {
+      const scenario = covered.get(it.id)?.scenario;
+      if (!scenario) continue;
+      const row = rows.find((r) => sameTest(scenario, String(r["title"] ?? "")));
+      if (!row) continue;
+      const ranIn = asArray(row["browsers"])
+        .map((b) => String(asRecord(b)?.["project"] ?? ""))
+        .filter(Boolean);
+      const missing = browsersNotRun(it, ranIn.length > 0 ? ranIn : undefined);
+      if (missing.length > 0)
+        out.push(
+          `${it.id} is a cross-browser test for ${missing.join(" and ")} as well, and the suite ran it in ` +
+            `${ranIn.length > 0 ? ranIn.join(", ") : "one browser only (the project has one Playwright project)"}: ` +
+            "it has not been checked there. Add a project for the browser to playwright.config.ts",
+        );
+    }
+  }
+  return [...new Set(out)];
 }
