@@ -1,12 +1,14 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { EventEmitter } from "node:events";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import type { ChildProcess } from "node:child_process";
 import { chromium, type Browser, type Page } from "@playwright/test";
 import { startServer, type Serving } from "../src/serve/server.js";
 import type { ServeContext } from "../src/serve/api.js";
-import { project, waitingApproval } from "./serve-fixture.js";
+import { ENDED, project, RUNNING, waitingApproval } from "./serve-fixture.js";
+import { reportRoot } from "../src/serve/evidence.js";
 
 /**
  * The `aqa serve` page in a real browser: a person answers an approval, saves
@@ -75,6 +77,7 @@ describe.skipIf(!HAS_BROWSER)("the page in a browser", () => {
       for (const [screen, title] of [
         ["runs", "Runs"],
         ["new", "New run"],
+        ["documents", "Documents"],
         ["approvals", "Approvals"],
         ["coverage", "Coverage"],
         ["evaluation", "Evaluation"],
@@ -85,7 +88,13 @@ describe.skipIf(!HAS_BROWSER)("the page in a browser", () => {
         await page.goto(`${serving.url}#/${screen}`);
         await expect
           .poll(() => page.locator("main h1").first().textContent())
-          .toBe(title === "Set up" ? "Set up this project" : title);
+          .toBe(
+            title === "Set up"
+              ? "Set up this project"
+              : title === "Documents"
+                ? "Requirement documents"
+                : title,
+          );
         await expect.poll(() => page.locator("nav a[aria-current=page]").textContent()).toBe(title);
         expect(await page.locator(".msg.bad").count()).toBe(0);
         expect(
@@ -201,6 +210,77 @@ describe.skipIf(!HAS_BROWSER)("the page in a browser", () => {
       .poll(() => page.url(), { timeout: 15000 })
       .toContain("#/run/20261201T100000Z-aaaaaaaa");
     await expect.poll(() => page.locator("#events li").count()).toBeGreaterThan(40);
+    await page.close();
+    expect(problems).toEqual([]);
+  }, 60000);
+
+  it("opens a run's Playwright report from the run's screen, at the second address", async () => {
+    const report = reportRoot(ctx.ledgerRoot, ENDED);
+    mkdirSync(report, { recursive: true });
+    writeFileSync(
+      join(report, "index.html"),
+      "<html><body><h1>Playwright report</h1></body></html>",
+    );
+    const page = await open();
+    await page.goto(`${serving.url}#/run/${ENDED}`);
+    await expect.poll(() => page.locator("#report-link").count()).toBe(1);
+    const href = (await page.locator("#report-link").getAttribute("href")) ?? "";
+    expect(href).toContain(`http://127.0.0.1:${serving.evidencePort}/`);
+    const [tab] = await Promise.all([
+      page.context().waitForEvent("page"),
+      page.locator("#report-link").click(),
+    ]);
+    await tab.waitForLoadState();
+    expect(await tab.locator("h1").textContent()).toBe("Playwright report");
+    // A run that never ran the tests has no such link.
+    await page.goto(`${serving.url}#/run/${RUNNING}`);
+    await expect.poll(() => page.locator("#events li").count()).toBeGreaterThan(0);
+    expect(await page.locator("#report-link").count()).toBe(0);
+    await tab.close();
+    await page.close();
+    expect(problems).toEqual([]);
+  }, 60000);
+
+  it("names a folder of documents, reads it, tries a search, and New run offers it", async () => {
+    mkdirSync(join(ctx.workspace, "docs", "requirements"), { recursive: true });
+    writeFileSync(
+      join(ctx.workspace, "docs", "requirements", "rules.md"),
+      ["# Checkout", "", "## Postal code", "", "The postal code must be 5 digits.", ""].join("\n"),
+    );
+    writeFileSync(join(ctx.workspace, "docs", "requirements", "scan.pdf"), "%PDF-1.4");
+    const page = await open();
+    await page.goto(`${serving.url}#/new`);
+    await expect.poll(() => page.locator("#docs").textContent()).toContain("None are read yet");
+    expect(await page.locator("#use-docs").count()).toBe(0);
+
+    await page.goto(`${serving.url}#/documents`);
+    await expect
+      .poll(() => page.locator("#doc-index").textContent())
+      .toBe("No folder is named yet.");
+    await page.getByRole("button", { name: "+ docs/requirements" }).click();
+    expect(await page.locator("#doc-paths").inputValue()).toBe("docs/requirements");
+    await page.locator("#doc-read").click();
+    await expect
+      .poll(() => page.locator("#doc-index").textContent())
+      .toContain("1 passage from 1 file,");
+    expect(await page.locator("#doc-left").textContent()).toContain("scan.pdf — a PDF");
+    expect(readFileSync(ctx.configFile, "utf8")).toContain('paths: ["docs/requirements"]');
+
+    await page.locator("#doc-query").fill("postal code digits");
+    await page.locator("#doc-search").click();
+    await expect
+      .poll(() => page.locator("#doc-hits .passage").first().textContent())
+      .toContain("The postal code must be 5 digits.");
+
+    // New run now offers them, ticked, and a run started is given the docs server.
+    await page.goto(`${serving.url}#/new`);
+    await expect.poll(() => page.locator("#use-docs").isChecked()).toBe(true);
+    await page.locator("#story").fill("AB#12");
+    const before = spawned.length;
+    await page.getByRole("button", { name: "Start the run" }).click();
+    await expect.poll(() => spawned.length).toBe(before + 1);
+    const args = spawned[before]!.args;
+    expect(args.slice(args.indexOf("--add-servers"))).toEqual(["--add-servers", "docs"]);
     await page.close();
     expect(problems).toEqual([]);
   }, 60000);

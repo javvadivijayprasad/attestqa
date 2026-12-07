@@ -328,11 +328,11 @@ export function settleBugs(
 }
 
 /** Screenshot and trace paths per failing test, from a run's result. */
-function failureEvidence(final: Record<string, unknown>): Map<string, string[]> {
+export function failureEvidence(final: Record<string, unknown>): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (const raw of asArray(final["failures"])) {
     const f = asRecord(raw) ?? {};
-    const files = [f["screenshot"], f["trace"]].filter(
+    const files = [f["screenshot"], f["video"], f["trace"]].filter(
       (x): x is string => typeof x === "string" && x !== "",
     );
     if (typeof f["title"] === "string" && files.length > 0) out.set(f["title"], files);
@@ -344,7 +344,7 @@ function failureEvidence(final: Record<string, unknown>): Map<string, string[]> 
  * The evidence for a bug: the failing test its acceptance-criterion label
  * names (AC-2 matches AC-2b), or the only failing test when there is one.
  */
-function evidenceFor(
+export function evidenceFor(
   title: string,
   stillFailing: string[],
   evidence: Map<string, string[]>,
@@ -379,6 +379,11 @@ export function lastFullRun(events: AnyRunEvent[]) {
     (c) => !FILTERS.some((k) => c.args[k] !== undefined && c.args[k] !== ""),
   );
   return full.pop() ?? undefined;
+}
+
+/** Whether a `pw.run_tests` call ran the whole suite (no grep, shard or project). */
+export function isFullRun(args: Record<string, unknown>): boolean {
+  return !FILTERS.some((k) => args[k] !== undefined && args[k] !== "");
 }
 
 const FILTERS = [

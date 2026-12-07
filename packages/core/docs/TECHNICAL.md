@@ -491,12 +491,13 @@ stats the file the instant it sees the event will sometimes find nothing. That i
 file), `server.ts` (HTTP, and the process of a started run), `page.ts` and `client.ts` (the one
 page, with its styles and script inline, because the package ships only `dist`).
 
-It is a reader of the ledger and a writer of two files, and holds no state of its own. The set-up
+It is a reader of the ledger and a writer of two files and the document index, and holds no state of its own. The set-up
 screen (3.1.0, below) writes the project's first files:
 
 | It writes                                    | When                         | How                                                                                                                                  |
 | -------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `<ledger>/runs/<runId>/approvals/<id>.json`  | a person answers an approval | the record as the run wrote it, plus `decision`, `by: "web:<user>"`, `at`, and `reason` on a denial; an answered file is never changed |
+| `<ledger>/knowledge/`                        | a person reads the documents | `buildIndex`, as `aqa index`; the config's `agent.knowledge.paths` is set the same way a setting is saved                            |
 | the config file named by `--config`          | a person saves a setting     | the YAML edited as a document, so comments and other keys stay; the result must pass the config loader; refused if the file changed  |
 
 **Set up (`src/setup/web.ts`, 3.1.0).** `GET /api/setup` says what the folder has: whether it is
@@ -512,6 +513,42 @@ for the secrets it saved. `.env` is written through a temporary file and a renam
 where the system has modes.
 
 **The story shown on New run (`src/serve/story.ts`, 3.1.0).** `GET /api/story/<id>` reads one work item or issue from the tracker with one GET and returns its title, state, type, description and acceptance criteria as text. It asks nothing for a story outside `agent.scope.work_items` (the same `matchesAny` a run is held to). It uses the credentials a run would use, the environment then `.env`, and returns none of them. It is display only: a run reads the story itself, through its governed tools.
+
+**Requirement documents (`src/serve/documents.ts`, 3.1.0).** `GET /api/documents` says which
+folders the config names, what a build would read now (`collectDocuments`), what the index holds
+(`readIndex`) and whether the documents changed since (`staleness`). `POST /api/documents/paths`
+sets `agent.knowledge.paths` by editing the YAML as a document, as Settings does; a path must pass
+`knowledgePathProblem` (inside the workspace, no `..`) and `collectDocuments`, and the result must
+pass the config loader. `POST /api/documents/build` is `buildIndex`, what `aqa index` runs.
+`POST /api/documents/search` is `searchKeywords` over the index, the search `docs.search` runs. A
+run is given nothing by these routes; with `--add-servers docs` it searches for itself through the
+governed tool. Word files are read by `src/knowledge/docx.ts`: the zip's central directory and
+`node:zlib`, then the paragraphs, heading styles and table rows of `word/document.xml`, as
+Markdown text. No parser is loaded and nothing is fetched.
+
+**Evidence (`src/serve/evidence.ts`, 3.1.0).** `pw.run_tests`, in a run, adds Playwright's HTML
+reporter (`--reporter=json,html`) with its output folder set to
+`<ledger>/runs/<runId>/evidence/report/` and its "open the report" setting set to never, both by
+environment variable for that one command. The JSON on stdout is still what is parsed; the result
+gains `report` (the path) and, per failure, `video`. `aqa serve` opens a second listener on
+`127.0.0.1`, on a port of its own, that serves only files under a run's `evidence/report/`, only
+at a path that begins with a token of its own, with a Host check, no CORS header and
+`Cross-Origin-Resource-Policy: same-origin`. `GET /api/runs/<id>` carries the report's address
+when the run has one. It is a separate origin because the report is a page with scripts (and the
+trace viewer registers a service worker): beside the page it could call the page's API with the
+page's token.
+
+**Bugs (3.1.0).** `src/mcp/adapters/ado-evidence.ts` (`AdoBugEvidence`) stands in front of the
+tools of a run that uses Azure DevOps. It remembers the result of the last full `pw.run_tests`,
+and after `ado.wit_work_item_write` has created a Bug it uploads that bug's failing test's
+screenshot, video and trace (`_apis/wit/attachments`) and links each to the new work item
+(`AttachedFile`). The call a person approved is sent unchanged; the files are chosen as the
+settlement chooses them for Jira (`evidenceFor`), must be inside the workspace and be a picture,
+a video or a trace, at most five of 20 MB each; a refused upload is reported in the result
+(`notAttached`) and does not fail the bug. `jira.create_bug` with `agent.bug_as: subtask` creates
+the bug with a sub-task issue type and `parent`, and adds the label `attestqa-bug`; the search
+for a project's bugs (`jiraBugsJql`) takes that label beside `issuetype = Bug`, so a later run
+finds a bug filed as a sub-task.
 
 It never appends to a ledger. It reads `.env` for the set-up screen and the story preview only, and no response carries a value from it. A run it starts is a child process:
 `aqa run "<request>" --config … --workspace … --ledger … --approval file`, with `--kinds` when the

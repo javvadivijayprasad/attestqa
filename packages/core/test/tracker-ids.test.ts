@@ -201,7 +201,7 @@ describe("gatherJiraStoryContext", () => {
       calls.find((c) => c.tool === "jira.search" && String(c.args["jql"]).includes("Bug"))?.args[
         "jql"
       ],
-    ).toBe("project = SHOP AND issuetype = Bug ORDER BY updated DESC");
+    ).toBe('project = SHOP AND (issuetype = Bug OR labels = "attestqa-bug") ORDER BY updated DESC');
   });
 
   it("records a hash of the story's wording, like an Azure DevOps story", async () => {

@@ -113,6 +113,9 @@ details#more{margin:12px 0;padding:0 4px}
 .popup{position:fixed;right:20px;bottom:20px;width:340px;max-width:calc(100vw - 40px);z-index:5;background:var(--raised);
 border:1px solid var(--accent);border-radius:10px;padding:14px 16px;box-shadow:0 8px 28px rgba(0,0,0,.22)}
 .popup[hidden]{display:none}.popup h3{margin:0 0 4px;font-size:16px}.popup p{margin:0 0 6px;color:var(--text-2)}
+.passage summary{color:var(--text)}button.folder{font-size:13px;padding:3px 10px}
+.evidence{margin:12px 0}
+.warn{border-left:3px solid var(--warning);padding:4px 10px;margin:8px 0;color:var(--text)}
 .why{color:var(--critical);font-size:13px;margin-top:2px;overflow-wrap:anywhere}
 iframe{width:100%;height:78vh;border:1px solid var(--line);border-radius:8px;background:var(--raised)}
 @media (max-width:600px){main{padding:14px 10px 48px}th,td{padding:6px 6px}}

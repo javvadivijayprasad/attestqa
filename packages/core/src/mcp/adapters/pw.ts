@@ -14,7 +14,20 @@ export interface PwOptions {
   command?: string;
   args?: string[];
   timeoutMs?: number;
+  /**
+   * Where this run keeps what a person looks at afterwards (absolute; the
+   * run's own folder in the ledger). When set, `run_tests` also has Playwright
+   * write its HTML report there, under `report/`: the report holds each
+   * failure's screenshot, video and trace, where `test-results/` is emptied by
+   * the next run of the suite. Unset, `run_tests` is as it always was.
+   */
+  evidenceDir?: string;
 }
+
+/** The folder of Playwright's HTML report inside a run's evidence folder. */
+/** The folder, inside a run's own folder in the ledger, that holds what a person looks at. */
+export const EVIDENCE_DIR = "evidence";
+export const REPORT_DIR = "report";
 
 export interface TestRunSummary {
   passed: number;
@@ -57,6 +70,8 @@ export interface TestRunSummary {
      */
     screenshot?: string;
     trace?: string;
+    /** The recording of the failing test, when the suite's config keeps one. */
+    video?: string;
     /**
      * In a suite with more than one Playwright project (one per browser): the
      * projects this test failed in. The message, page and screenshot are those
@@ -125,6 +140,12 @@ export interface TestRunSummary {
    * (W17, F-0099); present only when there is at least one.
    */
   loadErrors?: string[];
+  /**
+   * Playwright's HTML report of THIS call (absolute path of its index.html),
+   * when the run keeps evidence and Playwright wrote one. For a person: the
+   * page opens it. Nothing in the run reads it.
+   */
+  report?: string;
   exitCode: number;
 }
 
@@ -167,8 +188,10 @@ export class PwTools implements ToolClient {
   private readonly command: string;
   private readonly baseArgs: string[];
   private readonly timeoutMs: number;
+  private readonly evidenceDir: string | undefined;
 
   constructor(workspaceDir: string, opts: PwOptions = {}) {
+    this.evidenceDir = opts.evidenceDir;
     this.fs = new FsTools(workspaceDir);
     this.workspace = workspaceDir;
     this.runner = opts.runner ?? execFileRunner;
@@ -280,13 +303,28 @@ export class PwTools implements ToolClient {
     // The approved images as they are before the suite runs: whatever the run
     // does to them is undone afterwards (visual/baselines.ts).
     const baselinesBefore = readBaselines(this.workspace);
+    // With an evidence folder, Playwright also writes its HTML report there.
+    // The JSON on stdout is still what is parsed. The report must never open a
+    // browser and wait (its default after a failure): both names of that
+    // setting are given, the current one and the one older versions read.
+    const reportDir = this.evidenceDir ? join(this.evidenceDir, REPORT_DIR) : undefined;
     const r = await this.runner(
       this.command,
-      [...this.baseArgs, ...extra, "--reporter=json"],
-      // PLAYWRIGHT_JSON_OUTPUT_NAME would need env support in the runner; the
-      // reporter also writes to stdout, which is what we parse. The file is
-      // read when the project is configured to produce one.
-      { cwd: this.workspace, timeoutMs: this.timeoutMs },
+      [...this.baseArgs, ...extra, reportDir ? "--reporter=json,html" : "--reporter=json"],
+      {
+        cwd: this.workspace,
+        timeoutMs: this.timeoutMs,
+        ...(reportDir
+          ? {
+              env: {
+                PLAYWRIGHT_HTML_OPEN: "never",
+                PW_TEST_HTML_REPORT_OPEN: "never",
+                PLAYWRIGHT_HTML_OUTPUT_DIR: reportDir,
+                PLAYWRIGHT_HTML_REPORT: reportDir,
+              },
+            }
+          : {}),
+      },
     );
     const reportAbs = join(this.workspace, reportRel);
 
@@ -314,6 +352,11 @@ export class PwTools implements ToolClient {
       parsed = raw ? JSON.parse(raw) : undefined;
     } catch {
       parsed = undefined;
+    }
+    if (summary && reportDir) {
+      const index = join(reportDir, "index.html");
+      // Only a report this call wrote: an older one is another call's result.
+      if (existsSync(index) && statSync(index).mtimeMs >= startedAt - 1000) summary.report = index;
     }
     const candidates = withholdBaselines(this.workspace, baselinesBefore, parsed);
     if (summary && candidates.length > 0) {
@@ -675,6 +718,10 @@ function walkSuites(
         (a) => a.name === "screenshot" || /^image\//.test(a.contentType ?? ""),
       );
       const trace = attachmentPath(spec, (a) => a.name === "trace");
+      const video = attachmentPath(
+        spec,
+        (a) => a.name === "video" || /^video\//.test(a.contentType ?? ""),
+      );
       out.push({
         title,
         file: f,
@@ -683,6 +730,7 @@ function walkSuites(
         ...(page?.controls ? { controlsAtFailure: page.controls } : {}),
         ...(screenshot ? { screenshot } : {}),
         ...(trace ? { trace } : {}),
+        ...(video ? { video } : {}),
         projects: browsers
           ? browsers.filter((b) => b.status === "failed").map((b) => b.project)
           : [project],

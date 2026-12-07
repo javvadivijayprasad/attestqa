@@ -3,6 +3,7 @@ import type { FetchLike } from "./tcg.js";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { AGENT_TAG } from "../../verify/story-to-tests.js";
+import { JIRA_SUBTASK_BUG_LABEL } from "../../governance/bug-view.js";
 import { QA_LABEL, QA_SUMMARY_PREFIX, type QaBlock } from "../../report/qa-record.js";
 
 /**
@@ -46,6 +47,12 @@ export interface JiraOptions {
    * this folder and be a screenshot, video or trace, or it is not sent.
    */
   evidenceRoot?: string;
+  /**
+   * `agent.bug_as`. `subtask`: a bug is created as a sub-task of its story
+   * where the project has a sub-task type. Default `linked`: a Bug with a
+   * "Relates" link, as before.
+   */
+  bugAs?: "linked" | "subtask";
 }
 
 /** What may be attached to a bug: Playwright's evidence, nothing else. */
@@ -69,9 +76,11 @@ export class JiraTools implements ToolClient {
     this.timeoutMs = opts.timeoutMs ?? 60_000;
     this.api = `${conn.baseUrl.replace(/\/+$/, "")}/rest/api/${conn.apiVersion ?? 3}`;
     this.evidenceRoot = opts.evidenceRoot;
+    this.bugAs = opts.bugAs ?? "linked";
   }
 
   private readonly evidenceRoot: string | undefined;
+  private readonly bugAs: "linked" | "subtask";
 
   /** The issue's page in Jira, for people (the REST URL is for programs). */
   browseUrl(key: string): string {
@@ -390,22 +399,33 @@ export class JiraTools implements ToolClient {
       ]),
     ].map((l) => l.replace(/\s+/g, "-"));
     const v3 = (this.conn.apiVersion ?? 3) === 3;
+    // As a sub-task of the story, where that was asked for and the project has
+    // a sub-task type: one made for bugs if there is one, else its sub-task
+    // type. The label is how a later run finds it among the project's bugs,
+    // since its type is not Bug.
+    const childType =
+      this.bugAs === "subtask" ? await this.subtaskType(projectKey, true) : undefined;
     const created = await this.request("POST", `/issue`, {
       fields: {
         project: { key: projectKey },
-        issuetype: { name: "Bug" },
+        ...(childType
+          ? { issuetype: { id: childType }, parent: { key: storyKey } }
+          : { issuetype: { name: "Bug" } }),
         summary,
         description: v3 ? toAdf(description) : description,
-        labels,
+        labels: childType ? [...new Set([...labels, JIRA_SUBTASK_BUG_LABEL])] : labels,
       },
     });
     if (!created.ok) return created;
     const bugKey = str((created.body as { key?: string }).key);
-    const linked = await this.request("POST", `/issueLink`, {
-      type: { name: "Relates" },
-      inwardIssue: { key: bugKey },
-      outwardIssue: { key: storyKey },
-    });
+    // A sub-task is tied to the story by being under it; a Bug by a link.
+    const linked = childType
+      ? { ok: true as const, result: {} }
+      : await this.request("POST", `/issueLink`, {
+          type: { name: "Relates" },
+          inwardIssue: { key: bugKey },
+          outwardIssue: { key: storyKey },
+        });
     const evidence = Array.isArray(args["attachments"])
       ? await this.attach(bugKey, (args["attachments"] as unknown[]).map(String))
       : undefined;
@@ -413,8 +433,16 @@ export class JiraTools implements ToolClient {
       key: bugKey,
       url: this.browseUrl(bugKey),
       storyKey,
-      labels,
+      labels: childType ? [...new Set([...labels, JIRA_SUBTASK_BUG_LABEL])] : labels,
       linked: linked.ok,
+      ...(this.bugAs === "subtask"
+        ? childType
+          ? { subtaskOf: storyKey }
+          : {
+              subtaskNote:
+                "this project has no sub-task type, so the bug was created as a Bug linked to the story",
+            }
+        : {}),
       ...(evidence ? { attached: evidence.attached } : {}),
       ...(evidence && evidence.skipped.length > 0 ? { notAttached: evidence.skipped } : {}),
       ...(linked.ok
@@ -550,15 +578,20 @@ export class JiraTools implements ToolClient {
     });
   }
 
-  /** The id of the project's sub-task issue type ("Subtask" or "Sub-task", by site). */
-  private async subtaskType(projectKey: string): Promise<string | undefined> {
+  /**
+   * The id of the project's sub-task issue type ("Subtask" or "Sub-task", by
+   * site). `forBug`: one whose name says bug or defect is taken first.
+   */
+  private async subtaskType(projectKey: string, forBug = false): Promise<string | undefined> {
     const meta = await this.request(
       "GET",
       `/issue/createmeta/${encodeURIComponent(projectKey)}/issuetypes`,
     );
     const pick = (list: unknown): string | undefined => {
       const arr = Array.isArray(list) ? (list as Array<Record<string, unknown>>) : [];
-      const t = arr.find((x) => x["subtask"] === true);
+      const subs = arr.filter((x) => x["subtask"] === true);
+      const t =
+        (forBug ? subs.find((x) => /bug|defect/i.test(str(x["name"]))) : undefined) ?? subs[0];
       return t ? str(t["id"]) : undefined;
     };
     if (meta.ok) {

@@ -602,6 +602,8 @@ export interface SettingsValues {
   approve_repairs: string;
   /** `agent.agents: split`: the work is divided among several agents. */
   agents_split: boolean;
+  /** `agent.design_scenarios`: the test cases are approved as Given / When / Then. */
+  design_scenarios: boolean;
 }
 
 export interface SettingsView {
@@ -631,6 +633,7 @@ function valuesOf(c: AgentConfig): SettingsValues {
     approve_execution: c.approve_execution === true,
     approve_repairs: String(c.approve_repairs ?? "off"),
     agents_split: c.agents === "split",
+    design_scenarios: c.design_scenarios === true,
   };
 }
 
@@ -740,6 +743,8 @@ export async function settingsChange(ctx: ServeContext, wanted: unknown): Promis
   // Left out by a page that does not know the setting: the file's own value stands.
   if (w["agents_split"] !== undefined && typeof w["agents_split"] !== "boolean")
     return { ok: false, message: "agents_split must be on or off" };
+  if (w["design_scenarios"] !== undefined && typeof w["design_scenarios"] !== "boolean")
+    return { ok: false, message: "design_scenarios must be on or off" };
 
   const { parseDocument } = await import("yaml");
   const doc = parseDocument(before);
@@ -796,6 +801,10 @@ export async function settingsChange(ctx: ServeContext, wanted: unknown): Promis
   if (w["agents_split"] !== undefined && w["agents_split"] !== current.agents_split) {
     if (w["agents_split"] === true) set(["agents"], "split");
     else drop(["agents"]);
+  }
+  if (w["design_scenarios"] !== undefined && w["design_scenarios"] !== current.design_scenarios) {
+    if (w["design_scenarios"] === true) set(["design_scenarios"], true);
+    else drop(["design_scenarios"]);
   }
 
   // Written back as it was read: lists keep their spacing and long lines are

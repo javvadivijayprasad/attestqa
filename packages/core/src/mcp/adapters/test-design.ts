@@ -17,6 +17,7 @@ import { changedItems } from "../../design/cases.js";
 import { crossBrowserConfigProblems, isProjectKind } from "../../design/kinds.js";
 import { projectConfigText } from "../../framework/survey.js";
 import type { LedgerView } from "./summary.js";
+import { scenarioProblems } from "../../design/scenario.js";
 
 /**
  * In-process `aqa.test_design`: stage 2's single write — the test design,
@@ -51,6 +52,8 @@ export class TestDesignTools implements ToolClient {
     private readonly inScope: readonly TestType[],
     /** The suite's directory, so the design can be compared with the tests on disk. */
     private readonly workspaceDir?: string,
+    /** `agent.design_scenarios`: each item carries its Given / When / Then. */
+    private readonly scenarios = false,
   ) {}
 
   async listTools(): Promise<ToolDescriptor[]> {
@@ -72,7 +75,13 @@ export class TestDesignTools implements ToolClient {
           "and the source of that expectation. Every criterion needs a functional item; every open bug " +
           'is tested or listed in "excluded" with a reason; every type in scope is used or excluded ' +
           "with a reason. An Active bug's test sets expectFail: true. " +
-          `Types in scope: ${types}. Techniques: ${techniques}.`,
+          `Types in scope: ${types}. Techniques: ${techniques}.` +
+          (this.scenarios
+            ? " Each item also carries its scenario: the title and the Given / When / Then steps, in " +
+              "the story's own words, exactly as you will then write them to the .feature file. The " +
+              "person approves the test cases in that form, so the scenario you write afterwards is " +
+              "the one approved here."
+            : ""),
         inputSchema: {
           type: "object",
           properties: {
@@ -102,6 +111,24 @@ export class TestDesignTools implements ToolClient {
                       'where the expectation comes from: "AC-2", "task #46", "bug #50", "comment"',
                   },
                   expectFail: { type: "boolean" },
+                  ...(this.scenarios
+                    ? {
+                        scenario: {
+                          type: "object",
+                          description: "the test case as it will be written to the .feature file",
+                          properties: {
+                            title: { type: "string" },
+                            steps: {
+                              type: "array",
+                              items: { type: "string" },
+                              description:
+                                'one line each, beginning Given, When, Then, And or But: "Given I am on the cart page"',
+                            },
+                          },
+                          required: ["title", "steps"],
+                        },
+                      }
+                    : {}),
                   quote: {
                     type: "string",
                     description:
@@ -109,7 +136,16 @@ export class TestDesignTools implements ToolClient {
                       "words of that passage that state the value, copied exactly",
                   },
                 },
-                required: ["id", "covers", "type", "technique", "conditions", "expected", "source"],
+                required: [
+                  "id",
+                  "covers",
+                  "type",
+                  "technique",
+                  "conditions",
+                  "expected",
+                  "source",
+                  ...(this.scenarios ? ["scenario"] : []),
+                ],
               },
             },
             excluded: {
@@ -147,6 +183,7 @@ export class TestDesignTools implements ToolClient {
       ...(this.workspaceDir && design.items.some((it) => it.type === "cross-browser")
         ? crossBrowserConfigProblems(design.items, projectConfigText(this.workspaceDir))
         : []),
+      ...(this.scenarios ? scenarioProblems(args) : []),
     ];
     if (problems.length > 0)
       return { ok: false, result: { message: "design rejected", problems }, artefacts: [] };

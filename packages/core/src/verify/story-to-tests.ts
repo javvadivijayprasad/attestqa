@@ -189,6 +189,8 @@ export interface StoryToTestsOptions {
    * range (`rangeValuesOwed`).
    */
   examplesOffered?: boolean;
+  /** `agent.design_scenarios`: each design item is put to a person with its Given / When / Then. */
+  designScenarios?: boolean;
   /**
    * `docs.search` is among the tools this run offers (`agent.knowledge.paths`
    * is set and the server is on). The stage-2 text about searching the
@@ -245,6 +247,7 @@ export class StoryToTestsVerifier implements Verifier {
     | "previousRuns"
     | "fresh"
     | "examplesOffered"
+    | "designScenarios"
     | "docsOffered"
     | "memoryOffered"
     | "knowledgePassages"
@@ -259,6 +262,7 @@ export class StoryToTestsVerifier implements Verifier {
       | "previousRuns"
       | "fresh"
       | "examplesOffered"
+      | "designScenarios"
       | "docsOffered"
       | "memoryOffered"
       | "knowledgePassages"

@@ -535,3 +535,54 @@ describe("the results of the suite", () => {
     ]);
   });
 });
+
+// Run 20261207T174202Z-2cb9bf31 (story 195, live SauceDemo): the second of three locator
+// changes the agent made without asking. The test passed after it.
+describe("a locator change that finds less exactly says so", () => {
+  it("the first match on the page in place of the named product's own button", async () => {
+    const { weakerLocator, plainApproval: plain } = await import("../src/serve/plain.js");
+    const before = '  await item.getByRole("button", { name: "Remove" }).click();';
+    const after = '  await page.getByRole("button", { name: "Remove" }).first().click();';
+    expect(weakerLocator(before, after)).toContain("takes the first match on the page");
+    const p = plain({
+      summary: "Approve 1 call",
+      note: "LOCATOR REPAIR",
+      calls: [
+        {
+          toolName: "fs.replace_in_file",
+          args: { path: "tests/epic-107-cart-and-checkout.spec.ts", old: before, new: after },
+        },
+      ],
+    });
+    expect(p.title).toBe("Change a locator in tests/epic-107-cart-and-checkout.spec.ts");
+    expect(p.blocks[0]?.warning).toContain("Weaker than before");
+  });
+
+  it("a dropped condition, or the whole page in place of one part of it", async () => {
+    const { weakerLocator } = await import("../src/serve/plain.js");
+    expect(
+      weakerLocator(
+        `page.locator('[data-test="cart-item"]').filter({ hasText: "Sauce Labs Bike Light" })`,
+        `page.locator('[data-test="inventory-item"]')`,
+      ),
+    ).toContain("drops a condition");
+    expect(weakerLocator(`row.locator(".price")`, `page.locator(".price")`)).toContain(
+      "looks at the whole page",
+    );
+  });
+
+  it("says nothing of a change that is as exact as before", async () => {
+    const { weakerLocator } = await import("../src/serve/plain.js");
+    // The first and the third change of the same run: another way to the same named element.
+    expect(
+      weakerLocator(
+        `page.locator('[data-test="cart-item"]').filter({ hasText: productName })`,
+        'page.getByRole("button", { name: `View details for ${productName}` })',
+      ),
+    ).toBeUndefined();
+    expect(weakerLocator(`page.getByText("Log in")`, `page.getByText("Login")`)).toBeUndefined();
+    expect(
+      weakerLocator(`page.locator("li").first()`, `page.locator("li.item").first()`),
+    ).toBeUndefined();
+  });
+});

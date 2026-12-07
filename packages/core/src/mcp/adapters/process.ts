@@ -13,7 +13,12 @@ export interface CommandResult {
 export type CommandRunner = (
   command: string,
   args: string[],
-  opts: { cwd: string; timeoutMs: number },
+  opts: {
+    cwd: string;
+    timeoutMs: number;
+    /** Set for this command on top of the process's own environment. */
+    env?: Record<string, string>;
+  },
 ) => Promise<CommandResult>;
 
 /**
@@ -37,7 +42,13 @@ export const execFileRunner: CommandRunner = (command, args, opts) =>
     execFile(
       spawned.command,
       spawned.args,
-      { cwd: opts.cwd, timeout: opts.timeoutMs, maxBuffer: 32 * 1024 * 1024, shell: false },
+      {
+        cwd: opts.cwd,
+        timeout: opts.timeoutMs,
+        maxBuffer: 32 * 1024 * 1024,
+        shell: false,
+        ...(opts.env ? { env: { ...process.env, ...opts.env } } : {}),
+      },
       (error, stdout, stderr) => {
         const code =
           error && typeof (error as { code?: unknown }).code === "number"

@@ -330,7 +330,7 @@ describe("the index on disk", () => {
     put("docs/schema.sql", "CREATE TABLE t (id INTEGER);");
     const wrongKind = build(["docs/schema.sql"]);
     expect(!wrongKind.ok && wrongKind.message).toContain(
-      "docs/schema.sql: not Markdown or plain text",
+      "docs/schema.sql: not Markdown, plain text or Word",
     );
     const outside = build(["../elsewhere"]);
     expect(!outside.ok && outside.message).toContain("must stay inside the workspace");
