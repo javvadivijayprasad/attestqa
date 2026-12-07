@@ -669,13 +669,11 @@ describe("the commands", () => {
     return { out, err, io: { out: (s: string) => out.push(s), err: (s: string) => err.push(s) } };
   };
 
-  it("aqa serve needs a config that exists", async () => {
+  it("aqa serve needs a folder that exists and a port that is one", async () => {
+    // No config is no longer an error: the page then opens on Set up (setup-web.test.ts).
     const a = io();
-    expect(await serve([], a.io)).toBe(1);
-    expect(a.err.join("")).toContain("--config <ai-quality.config.yaml> is required");
-    const b = io();
-    expect(await serve(["--config", "no-such-file.yaml"], b.io)).toBe(1);
-    expect(b.err.join("")).toContain("no config file at");
+    expect(await serve(["--workspace", "no-such-folder-anywhere"], a.io)).toBe(1);
+    expect(a.err.join("")).toContain("no folder at");
     const c = io();
     const ctx = project();
     expect(await serve(["--config", ctx.configFile, "--port", "banana"], c.io)).toBe(1);

@@ -50,7 +50,11 @@ installed; it does not bundle its own copy. See [section 9](#9-in-vs-code).
 
 Do this once per application under test. Five steps.
 
-**The quick way:** in the Playwright project folder, run
+**In a web page (3.1.0):** in the project folder, run `aqa serve`. With no config in the folder yet
+the page opens on **Set up**: the tracker, the model, the application and its test account, each
+with a button that tests the connection, then one button that writes the files. See section 8.
+
+**In the terminal:** in the Playwright project folder, run
 
 ```
 aqa init
@@ -135,6 +139,8 @@ Most companies do not hand out personal Anthropic keys. Use the route your compa
   Claude Code). The run's first line shows the gateway address and which variable the credential
   came from — never the credential.
 - **An Anthropic API key:** `ANTHROPIC_API_KEY`.
+- **An OpenAI API key:** `provider: openai` with the model's name in the config
+  (`aqa init --model openai --model-name <name>` writes it), and `OPENAI_API_KEY` in `.env`.
 - **Azure OpenAI** or **another OpenAI-compatible gateway:** a `provider` block in the config, with
   the endpoint and model or deployment name (`aqa init` writes it), and the key in `.env`
   (`AZURE_OPENAI_API_KEY`, `AQA_GATEWAY_API_KEY`).
@@ -784,8 +790,11 @@ one story before you rely on it, and leave the key out to go back.
 ## 8. In a web page: `aqa serve`
 
 ```bash
-aqa serve --config ai-quality.config.yaml --workspace . --ledger .aqa
+aqa serve
 ```
+
+In the project folder that is enough: the config is `ai-quality.config.yaml` in the folder unless
+`--config` names another, and the folder is the current one unless `--workspace` names another.
 
 This opens the project in your browser, at an address on this machine (`http://127.0.0.1:4317/`
 unless that port is taken). It is for the person at this machine: it does not listen on the network,
@@ -800,6 +809,24 @@ and it is not a server for a team.
 | Evaluation | The page `aqa eval --html` writes, from the `eval.json` in the ledger folder or the workspace.                                                               |
 | Memory     | What `aqa memory list` prints, worked out from the ledgers when the screen opens.                                                                            |
 | Settings   | The kinds of test, the budget and what is kept of it for repairs, and what a person approves.                                                                |
+| Set up     | The tracker, the model, the application under test and its test account. Shown first when the folder has no config yet.                                       |
+
+**Set up (3.1.0).** Four parts: the project folder, where the stories are, the AI model, and the
+application under test. Each of the last three has a button that asks one read-only question with
+what you typed (the tracker for your project, the model provider for its list of models, the
+application for its first page) and says in a line whether it worked. Saving writes:
+
+- `.env`, with the keys, the addresses and the test account. `.gitignore` is made to cover it
+  first. A key is written and never shown again: the page afterwards says only that it is saved.
+  A field left empty changes nothing. A value you type over a saved one replaces it, and the file
+  as it was is kept beside it as `.env.before_setup_<time>.bak`, which git also ignores.
+- `ai-quality.config.yaml`, when there is none; an existing one is left unless you tick the box.
+- `playwright.config.ts`, when the folder has no Playwright config: the browsers you ticked, and
+  a screenshot, a video and a step recording kept for every failed test. If the folder has no
+  Playwright yet the page says which three commands install it.
+
+Keys never leave this machine except to the service they belong to, when you press its test
+button or a run uses them.
 
 **Approvals.** When a run asks for an approval, "Waiting for you" appears at the top with a count.
 The request is said in plain words first (from 3.1.0): what is asked, and what approving and
@@ -829,7 +856,8 @@ the page read it is not overwritten. A JSON config is shown but not edited. Keys
 not on this screen and are never read by it: they stay in `.env`.
 
 ```
-aqa serve --config <file>
+aqa serve
+    [--config <file>] default: ai-quality.config.yaml in the workspace
     [--workspace .] [--ledger .aqa] [--env .env]
     [--port 4317]     a named port must be free; without it the next free one is taken; 0 = any
     [--no-open]       print the address, do not open a browser

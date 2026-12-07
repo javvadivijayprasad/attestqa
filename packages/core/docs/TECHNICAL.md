@@ -375,7 +375,7 @@ aqa eval [<runs>…] --gold <file> [--on <runs>] [--off <runs>] [--ledger .aqa]
 aqa run "<request>" --config <file> [--ledger .aqa] [--workspace .] [--env .env]
         [--approval terminal|file] [--approval-timeout <seconds>]
         [--work-item <id>] [--servers …] [--add-servers …] [--kinds …] [--dry-run]
-aqa serve --config <file> [--workspace .] [--ledger .aqa] [--env .env] [--port 4317] [--no-open]
+aqa serve [--config <file>] [--workspace .] [--ledger .aqa] [--env .env] [--port 4317] [--no-open]
 ```
 
 `aqa index` writes `<ledger>/knowledge/`: `passages.jsonl` (one passage per line: `id`, `file`,
@@ -491,14 +491,27 @@ stats the file the instant it sees the event will sometimes find nothing. That i
 file), `server.ts` (HTTP, and the process of a started run), `page.ts` and `client.ts` (the one
 page, with its styles and script inline, because the package ships only `dist`).
 
-It is a reader of the ledger and a writer of two files, and holds no state of its own:
+It is a reader of the ledger and a writer of two files, and holds no state of its own. The set-up
+screen (3.1.0, below) writes the project's first files:
 
 | It writes                                    | When                         | How                                                                                                                                  |
 | -------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `<ledger>/runs/<runId>/approvals/<id>.json`  | a person answers an approval | the record as the run wrote it, plus `decision`, `by: "web:<user>"`, `at`, and `reason` on a denial; an answered file is never changed |
 | the config file named by `--config`          | a person saves a setting     | the YAML edited as a document, so comments and other keys stay; the result must pass the config loader; refused if the file changed  |
 
-It never appends to a ledger, and it reads `.env` at no point. A run it starts is a child process:
+**Set up (`src/setup/web.ts`, 3.1.0).** `GET /api/setup` says what the folder has: whether it is
+writable, which names `.env` sets (names only), what `.gitignore` lacks. `POST /api/setup/save`
+writes, in this order, `.gitignore` (so `.env` is ignored before it holds anything), `.env`,
+the config when there is none (or when asked to replace it) and `playwright.config.ts` when the
+folder has no Playwright config. Every value is checked before the first file is touched: an
+address or a model name that could break out of its YAML line is refused, and so is a value with a
+line break. `POST /api/setup/test` asks the tracker, the model provider or the application one
+read-only GET, with what was typed and, for a field left empty, what `.env` holds. No response of
+the server carries a value read from `.env`; the test in `setup-web.test.ts` reads every response
+for the secrets it saved. `.env` is written through a temporary file and a rename, with mode 600
+where the system has modes.
+
+It never appends to a ledger. Outside the set-up screen it reads `.env` at no point. A run it starts is a child process:
 `aqa run "<request>" --config … --workspace … --ledger … --approval file`, with `--kinds` when the
 ticked kinds differ from the config and `--add-servers` for anything added. The request is one
 argument of that command (no shell), and may not begin with a dash.

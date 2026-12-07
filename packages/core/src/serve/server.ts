@@ -18,14 +18,18 @@
  *  - the page runs one script, named by a nonce, and loads nothing from
  *    anywhere.
  *
- * Credentials are never read here: a started run reads `.env` itself, as it
- * does from the terminal.
+ * Credentials are never shown here: a started run reads `.env` itself, as it
+ * does from the terminal. The set-up screen writes what a person types into
+ * `.env` and can test a connection with it (src/setup/web.ts); no response of
+ * this server carries a value read from that file.
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { join, resolve } from "node:path";
 import { TEST_TYPES } from "../design/test-design.js";
 import { renderEvalHtml } from "../report/eval-html.js";
 import type { EvalResult } from "../report/eval.js";
@@ -46,6 +50,14 @@ import {
   type ServeContext,
 } from "./api.js";
 import { renderPage } from "./page.js";
+import {
+  readValues,
+  saveSetup,
+  SetupError,
+  setupState,
+  testConnection,
+  type Fetcher,
+} from "../setup/web.js";
 
 /** Servers a run can be given on top of its default set, by name. */
 export const EXTRA_SERVERS = ["docs", "memory", "synthdata", "tcg"] as const;
@@ -84,6 +96,8 @@ export interface ServeOptions {
   /** How to start a node process running this CLI: `[execPath, ...args before "run"]`. */
   cli?: { command: string; args: string[] };
   spawner?: Spawner;
+  /** What the set-up screen's connection tests call; the tests put a stub here. */
+  fetcher?: Fetcher;
   token?: string;
   now?: () => Date;
 }
@@ -161,6 +175,12 @@ export function runArgs(
     "file",
   ];
   if (opts.envFile) args.push("--env", opts.envFile);
+  else {
+    // A run reads `.env` from where it was started. When the page serves a
+    // project in another folder, that is not where the set-up screen wrote it.
+    const own = join(opts.ctx.workspace, ".env");
+    if (resolve(".env") !== resolve(own) && existsSync(own)) args.push("--env", own);
+  }
   const timeout = w["approvalTimeoutSeconds"];
   if (timeout !== undefined) {
     if (
@@ -309,8 +329,37 @@ export async function startServer(opts: ServeOptions): Promise<Serving> {
           kinds: [...TEST_TYPES],
           kindsLater: KINDS_LATER,
           extraServers: [...EXTRA_SERVERS],
+          setupNeeded: !existsSync(ctx.configFile),
         },
       };
+    }
+    if (a === "setup") {
+      try {
+        if (get && !b) return { body: setupState(ctx.workspace, ctx.configFile) };
+        if (post && b === "test" && !c) {
+          const body = (await bodyOf(req)) as Record<string, unknown> | null;
+          return {
+            body: await testConnection(
+              body?.["part"],
+              readValues(body?.["values"]),
+              ctx.workspace,
+              opts.fetcher,
+            ),
+          };
+        }
+        if (post && b === "save" && !c) {
+          const body = (await bodyOf(req)) as Record<string, unknown> | null;
+          return {
+            body: saveSetup(ctx.workspace, ctx.configFile, readValues(body?.["values"]), {
+              replaceConfig: body?.["replaceConfig"] === true,
+              now,
+            }),
+          };
+        }
+      } catch (e) {
+        if (e instanceof SetupError) throw new HttpError(400, e.message);
+        throw e;
+      }
     }
     if (get && a === "runs" && !b) return { body: { runs: listRuns(ctx) } };
     if (get && a === "runs" && b && !c) {

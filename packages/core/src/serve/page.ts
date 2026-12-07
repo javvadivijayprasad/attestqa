@@ -61,7 +61,7 @@ color:var(--critical);border-color:var(--critical)}
 label{display:block;margin:10px 0 4px;font-weight:600;font-size:14px}
 label.tick{display:flex;gap:8px;align-items:baseline;font-weight:400;margin:4px 0}
 label.tick.off{color:var(--text-3)}
-input[type=text],input[type=number],select,textarea{width:100%;max-width:520px;padding:7px 9px;
+input[type=text],input[type=password],input[type=number],select,textarea{width:100%;max-width:520px;padding:7px 9px;
 border:1px solid var(--line);border-radius:6px;background:var(--raised);color:var(--text);font:inherit}
 textarea{min-height:64px}
 button{font:inherit;padding:7px 14px;border-radius:6px;border:1px solid var(--line);
@@ -98,6 +98,8 @@ details{margin:8px 0}summary{cursor:pointer;color:var(--text-2)}
 .steps li.failed{color:var(--critical);border-color:var(--critical);font-weight:600}
 .nowline{font-weight:600;margin:4px 0 12px}
 .checks{margin:2px 0 4px;padding-left:20px}.checks li{overflow-wrap:anywhere;margin:2px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0 16px}
+.good{color:var(--good);font-weight:400}.bad{color:var(--critical)}
 .why{color:var(--critical);font-size:13px;margin-top:2px;overflow-wrap:anywhere}
 iframe{width:100%;height:78vh;border:1px solid var(--line);border-radius:8px;background:var(--raised)}
 @media (max-width:600px){main{padding:14px 10px 48px}th,td{padding:6px 6px}}
