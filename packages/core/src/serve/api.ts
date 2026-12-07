@@ -15,7 +15,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "
 import { extname, join, resolve } from "node:path";
 import { userInfo } from "node:os";
 import { agentConfigFromObject, parseConfigText } from "../config.js";
-import { TEST_TYPES } from "../design/test-design.js";
+import { TEST_TYPES, TYPE_MEANINGS } from "../design/test-design.js";
 import { APPROVALS_DIR, LEDGER_FILE, runDir } from "../ledger/ledger.js";
 import { computeStats, renderLine, type ReplayStats } from "../ledger/replay.js";
 import { projectFacts, type Fact } from "../memory/facts.js";
@@ -89,6 +89,13 @@ export interface RunSummary {
   events: number;
   /** Approvals written for this run that nobody has answered. */
   waiting: number;
+  /** The story the request names, when it names one. */
+  story?: string;
+  /** The step the run is in (or ended in), and one sentence on it: `progressOf`. */
+  step: string;
+  now: string;
+  /** The last result of the suite, when it ran. */
+  result?: { passed: number; failed: number; skipped: number; green: boolean };
 }
 
 const startedAt = (runId: string): string | null => {
@@ -134,13 +141,38 @@ export function listRuns(ctx: ServeContext): RunSummary[] {
     const events = readEventsTolerant(join(dir, runId, LEDGER_FILE));
     if (events.length === 0) continue;
     const request = events.find((e) => e.kind === "request");
+    const text = String((request?.payload as { text?: unknown } | undefined)?.text ?? "");
+    const status = statusOf(events, ctx.stopped?.has(runId));
+    const open = approvalsOf(ctx, runId).filter((a) => a.decision === null);
+    const story = storyNamed(text);
+    // One run this code cannot read must not empty the list.
+    let step = "";
+    let now = "";
+    let result: RunSummary["result"];
+    try {
+      const p = progressOf(events, status, open[0]?.plain.title);
+      // The step it is in; for a run that has ended, the last step it completed.
+      const at =
+        p.steps.find((s) => s.state === "now") ??
+        [...p.steps].reverse().find((s) => s.state === "done");
+      step = at?.name ?? "";
+      now = p.now;
+      const r = resultsOf(events);
+      if (r) result = { passed: r.passed, failed: r.failed, skipped: r.skipped, green: r.green };
+    } catch {
+      /* listed by its status alone */
+    }
     out.push({
       runId,
-      status: statusOf(events, ctx.stopped?.has(runId)),
-      request: String((request?.payload as { text?: unknown } | undefined)?.text ?? ""),
+      status,
+      request: text,
       startedAt: startedAt(runId),
       events: events.length,
-      waiting: approvalsOf(ctx, runId).filter((a) => a.decision === null).length,
+      waiting: open.length,
+      ...(story ? { story } : {}),
+      step,
+      now,
+      ...(result ? { result } : {}),
     });
   }
   return out.sort((a, b) => (a.runId < b.runId ? 1 : a.runId > b.runId ? -1 : 0));
@@ -344,6 +376,83 @@ export function pendingApprovals(ctx: ServeContext): ApprovalRecord[] {
     .flatMap((r) => approvalsOf(ctx, r.runId).filter((a) => a.decision === null));
 }
 
+/** One decision that is waiting, or was given: what the Approvals screen and the popup show. */
+export interface Asked {
+  runId: string;
+  approvalId: string;
+  story?: string;
+  /** The question in plain words (`plain.ts`). */
+  title: string;
+  hint: string;
+  requestedAt: string;
+  decision: "approved" | "denied" | null;
+  by?: string;
+  at?: string;
+  reason?: string;
+}
+
+function asked(a: ApprovalRecord, story: string | undefined): Asked {
+  return {
+    runId: a.runId,
+    approvalId: a.approvalId,
+    ...(story ? { story } : {}),
+    title: a.plain.title,
+    hint: a.plain.hint,
+    requestedAt: a.requestedAt,
+    decision: a.decision,
+    ...(a.by ? { by: a.by } : {}),
+    ...(a.at ? { at: a.at } : {}),
+    ...(a.reason ? { reason: a.reason } : {}),
+  };
+}
+
+/**
+ * The decisions waiting for a person, oldest first, and the last ones given
+ * (newest first, from the newest `runsRead` runs).
+ */
+export function approvalsBoard(
+  ctx: ServeContext,
+  answeredLimit = 15,
+  runsRead = 25,
+): { waiting: Asked[]; answered: Asked[] } {
+  const waiting: Asked[] = [];
+  const answered: Asked[] = [];
+  for (const r of listRuns(ctx).slice(0, runsRead)) {
+    for (const a of approvalsOf(ctx, r.runId)) {
+      if (a.decision === null) {
+        if (r.status === "running") waiting.push(asked(a, r.story));
+      } else answered.push(asked(a, r.story));
+    }
+  }
+  waiting.sort((x, y) => (x.requestedAt < y.requestedAt ? -1 : 1));
+  answered.sort((x, y) => ((x.at ?? x.requestedAt) < (y.at ?? y.requestedAt) ? 1 : -1));
+  return { waiting, answered: answered.slice(0, answeredLimit) };
+}
+
+/**
+ * What a run here usually takes: the middle run of the last ten that finished.
+ * Tokens and minutes, as recorded; no price is known here.
+ */
+export function usualRun(ctx: ServeContext): { runs: number; tokens: number; minutes: number } {
+  const done = listRuns(ctx)
+    .filter((r) => r.status === "done")
+    .slice(0, 10)
+    .map((r) =>
+      computeStats(readEventsTolerant(join(runDir(ctx.ledgerRoot, r.runId), LEDGER_FILE))),
+    );
+  if (done.length === 0) return { runs: 0, tokens: 0, minutes: 0 };
+  const middle = (xs: number[]): number =>
+    [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0;
+  return {
+    runs: done.length,
+    tokens: middle(done.map((s) => s.inputTokens + s.outputTokens)),
+    minutes: Math.max(1, Math.round(middle(done.map((s) => s.wallMs)) / 60000)),
+  };
+}
+
+/** One line on each kind of test, for the person ticking them. */
+export const KIND_MEANINGS: Record<string, string> = TYPE_MEANINGS;
+
 export type Decided = { ok: true; record: ApprovalRecord } | { ok: false; message: string };
 
 /**
@@ -505,6 +614,8 @@ export interface SettingsView {
   model: string;
   scope: AgentConfig["scope"];
   knowledge: string[];
+  /** Whether a write to the tracker asks a person first (`agent.policy.write_record`). */
+  writeRecord: string;
   problem?: string;
 }
 
@@ -541,6 +652,7 @@ export async function settingsView(ctx: ServeContext): Promise<SettingsView | { 
       model: `${c.model.provider} ${c.model.name}`,
       scope: c.scope,
       knowledge: c.knowledge?.paths ?? [],
+      writeRecord: String(c.policy?.write_record ?? "ask"),
     };
   } catch (e) {
     return { problem: (e as Error).message };

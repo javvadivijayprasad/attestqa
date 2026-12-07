@@ -34,8 +34,10 @@ import { TEST_TYPES } from "../design/test-design.js";
 import { renderEvalHtml } from "../report/eval-html.js";
 import type { EvalResult } from "../report/eval.js";
 import {
+  approvalsBoard,
   coverageView,
   decide,
+  KIND_MEANINGS,
   evalView,
   isSafeId,
   KINDS_LATER,
@@ -47,8 +49,10 @@ import {
   settingsChange,
   settingsSave,
   settingsView,
+  usualRun,
   type ServeContext,
 } from "./api.js";
+import { storyPreview, type JsonFetcher } from "./story.js";
 import { renderPage } from "./page.js";
 import {
   readValues,
@@ -98,6 +102,8 @@ export interface ServeOptions {
   spawner?: Spawner;
   /** What the set-up screen's connection tests call; the tests put a stub here. */
   fetcher?: Fetcher;
+  /** What the story preview calls; the tests put a stub here. */
+  storyFetcher?: JsonFetcher;
   token?: string;
   now?: () => Date;
 }
@@ -316,6 +322,7 @@ export async function startServer(opts: ServeOptions): Promise<Serving> {
     const post = method === "POST";
     if (get && a === "state" && !b) {
       const runs = listRuns(ctx);
+      const board = approvalsBoard(ctx, 0);
       return {
         body: {
           version: opts.version,
@@ -324,7 +331,9 @@ export async function startServer(opts: ServeOptions): Promise<Serving> {
           ledgerRoot: ctx.ledgerRoot,
           runs: runs.length,
           running: runs.filter((r) => r.status === "running").length,
-          pending: pendingApprovals(ctx).length,
+          pending: board.waiting.length,
+          waiting: board.waiting,
+          kindMeanings: KIND_MEANINGS,
           launches: launches(),
           kinds: [...TEST_TYPES],
           kindsLater: KINDS_LATER,
@@ -378,7 +387,16 @@ export async function startServer(opts: ServeOptions): Promise<Serving> {
       if (!r.ok) throw new HttpError(409, r.message);
       return { body: r.record };
     }
-    if (get && a === "approvals" && !b) return { body: { approvals: pendingApprovals(ctx) } };
+    if (get && a === "approvals" && !b)
+      return { body: { approvals: pendingApprovals(ctx), ...approvalsBoard(ctx) } };
+    if (get && a === "usual" && !b) return { body: usualRun(ctx) };
+    if (get && a === "story" && b && !c) {
+      const cfg = await settingsView(ctx);
+      if (!("scope" in cfg)) throw new HttpError(409, `the config cannot be read: ${cfg.problem}`);
+      const found = await storyPreview(ctx.workspace, cfg.scope.work_items, b, opts.storyFetcher);
+      if (!found.ok) throw new HttpError(404, found.message);
+      return { body: found.story };
+    }
     if (get && a === "coverage" && !b) return { body: { stories: coverageView(ctx) } };
     if (get && a === "memory" && !b) return { body: memoryView(ctx) };
     if (get && a === "eval" && !b) {

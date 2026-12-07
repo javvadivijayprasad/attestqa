@@ -75,6 +75,7 @@ describe.skipIf(!HAS_BROWSER)("the page in a browser", () => {
       for (const [screen, title] of [
         ["runs", "Runs"],
         ["new", "New run"],
+        ["approvals", "Approvals"],
         ["coverage", "Coverage"],
         ["evaluation", "Evaluation"],
         ["memory", "Memory"],
@@ -112,7 +113,15 @@ describe.skipIf(!HAS_BROWSER)("the page in a browser", () => {
   it("a person denies an approval with a reason, and the waiting run is told", async () => {
     const { answer } = waitingApproval(ctx, "ap-browser");
     const page = await open();
-    await page.locator("#waiting").click({ timeout: 20000 });
+    // The popup says a run needs a decision, on whatever screen the person is.
+    await page.goto(`${serving.url}#/runs`);
+    await page.locator("#popup").waitFor({ timeout: 20000 });
+    expect(await page.locator("#popup").textContent()).toContain("needs your decision");
+    // The count is on the Approvals tab; the screen lists the question and leads to it.
+    await page.locator("#waiting").click();
+    await expect.poll(() => page.locator("main h1").textContent()).toBe("Approvals");
+    expect(await page.locator("#popup").isVisible()).toBe(false);
+    await page.locator("[data-waiting=ap-browser] .decide").click();
     const card = page.locator("[data-approval=ap-browser]");
     await card.waitFor();
     expect(await card.textContent()).toContain("D1 is new; D2 is already tested.");
@@ -174,6 +183,7 @@ describe.skipIf(!HAS_BROWSER)("the page in a browser", () => {
     expect(await page.locator("input[name=later]:disabled").count()).toBeGreaterThan(0);
     expect(await page.locator("#budget").textContent()).toContain("15 steps");
     await page.locator("input[name=kind][value=accessibility]").uncheck();
+    await page.locator("#more summary").click();
     await page.locator("input[name=server][value=memory]").check();
     await page.getByRole("button", { name: "Start the run" }).click();
     await expect.poll(() => spawned.length).toBe(1);

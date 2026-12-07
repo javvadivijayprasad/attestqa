@@ -572,6 +572,23 @@ function namesNotTyped(part: unknown, v: SetupValues): string[] {
   return out;
 }
 
+/**
+ * What a run started in this folder would read: `.env`, with the environment
+ * winning where it sets a name. Also the tracker names a set-up does not
+ * write (`JIRA_PAT`, `JIRA_AC_FIELD`). For callers on the server only.
+ */
+export function runCredentials(
+  workspace: string,
+  ambient: NodeJS.ProcessEnv = process.env,
+): Record<string, string> {
+  const out = envValuesOf(readText(join(workspace, ".env")));
+  for (const n of [...ALL_NAMES, "JIRA_PAT", "JIRA_AC_FIELD"]) {
+    const a = ambient[n];
+    if (a) out[n] = a;
+  }
+  return out;
+}
+
 /** Names set in this computer's environment to something other than what `.env` holds. */
 function setElsewhere(fromFile: Record<string, string>, ambient: NodeJS.ProcessEnv): string[] {
   return ALL_NAMES.filter((n) => Boolean(ambient[n]) && ambient[n] !== fromFile[n]);
