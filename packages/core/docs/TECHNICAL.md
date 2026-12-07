@@ -511,7 +511,9 @@ the server carries a value read from `.env`; the test in `setup-web.test.ts` rea
 for the secrets it saved. `.env` is written through a temporary file and a rename, with mode 600
 where the system has modes.
 
-It never appends to a ledger. Outside the set-up screen it reads `.env` at no point. A run it starts is a child process:
+**The story shown on New run (`src/serve/story.ts`, 3.1.0).** `GET /api/story/<id>` reads one work item or issue from the tracker with one GET and returns its title, state, type, description and acceptance criteria as text. It asks nothing for a story outside `agent.scope.work_items` (the same `matchesAny` a run is held to). It uses the credentials a run would use, the environment then `.env`, and returns none of them. It is display only: a run reads the story itself, through its governed tools.
+
+It never appends to a ledger. It reads `.env` for the set-up screen and the story preview only, and no response carries a value from it. A run it starts is a child process:
 `aqa run "<request>" --config … --workspace … --ledger … --approval file`, with `--kinds` when the
 ticked kinds differ from the config and `--add-servers` for anything added. The request is one
 argument of that command (no shell), and may not begin with a dash.

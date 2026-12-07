@@ -802,8 +802,9 @@ and it is not a server for a team.
 
 | Screen     | What it is for                                                                                                                                               |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| New run    | Name the story, tick the kinds of test, start. The kinds are ticked as the config has them; kinds that come in a later release are listed and cannot be ticked. |
-| Runs       | Every run in the ledger, newest first, with its status.                                                                                                      |
+| New run    | Type the story's number and choose **Find the story**: its title, state and acceptance criteria are read from the tracker and shown back, so a wrong number is seen before a run is spent on it. Tick the kinds of test (each with a line saying what it is), add a note for the run if you have one, and read **What will happen**: the steps of the run, with "asks you" on each one that stops for your decision under this project's settings. Then start. |
+| Runs       | Every run, newest first: its story, when it started, where it is ("needs you" when a decision is waiting) and its last result. |
+| Approvals  | Every decision that is waiting, across all runs, with how long it has waited and a **Decide** button; below, the last answers given. The tab shows the number waiting. |
 | A run      | Where it is, as six steps (read the story, test cases, write the tests, run the tests, report, finished) with one sentence saying what is happening now; any approval waiting for you; the test results, one row per test and browser; then its stages as the terminal prints them, its counts and every ledger event (select a line to see the event itself). |
 | Coverage   | What `aqa coverage` prints: each story's design items, the test for each, and its last result.                                                               |
 | Evaluation | The page `aqa eval --html` writes, from the `eval.json` in the ledger folder or the workspace.                                                               |
@@ -828,7 +829,7 @@ application for its first page) and says in a line whether it worked. Saving wri
 Keys never leave this machine except to the service they belong to, when you press its test
 button or a run uses them.
 
-**Approvals.** When a run asks for an approval, "Waiting for you" appears at the top with a count.
+**Approvals.** When a run asks for an approval, the **Approvals** tab shows a count and a small box appears at the bottom right of whatever screen you are on, naming the story. The box only leads to the question: **Open it** goes to the run, **Later** puts the box away and leaves the count. You answer on the run's own screen, where what you are approving can be read. With **Tell me on the desktop when a run needs me** (New run, Approvals) the browser asks once for permission and then also shows a desktop notice. A run started from the page waits a day for an answer unless you choose a shorter wait.
 The request is said in plain words first (from 3.1.0): what is asked, and what approving and
 denying each do. A test design is shown as its test cases, each under its acceptance criterion
 with what the test does and what must then be true; running the suite says which file runs;

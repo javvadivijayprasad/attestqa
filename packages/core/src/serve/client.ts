@@ -119,12 +119,14 @@ export const CLIENT_SCRIPT = String.raw`
 
   var SCREENS = [
     ["new", "New run"],
+    ["approvals", "Approvals"],
     ["runs", "Runs"],
     ["coverage", "Coverage"],
-    ["evaluation", "Evaluation"],
-    ["memory", "Memory"],
     ["settings", "Settings"],
-    ["setup", "Set up"]
+    ["setup", "Set up"],
+    // For whoever maintains the project, not for running a story: set apart, at the end.
+    ["evaluation", "Evaluation", "minor"],
+    ["memory", "Memory", "minor"]
   ];
   function route() {
     var parts = location.hash.replace(/^#[/]?/, "").split("/");
@@ -136,17 +138,105 @@ export const CLIENT_SCRIPT = String.raw`
     clear(nav);
     for (var i = 0; i < SCREENS.length; i++) {
       var s = SCREENS[i];
-      var current = r.name === s[0] || (s[0] === "runs" && (r.name === "run" || r.name === "launch"));
-      nav.appendChild(h("a", { href: "#/" + s[0], "aria-current": current ? "page" : null, text: s[1] }));
-    }
-    if (state && state.pending > 0) {
-      var a = h("a", { href: "#/waiting", id: "waiting", text: "Waiting for you" });
-      a.appendChild(h("span", { class: "count", text: state.pending }));
+      var current =
+        r.name === s[0] ||
+        (s[0] === "runs" && (r.name === "run" || r.name === "launch")) ||
+        (s[0] === "approvals" && r.name === "waiting");
+      var a = h("a", { href: "#/" + s[0], class: s[2] || null, "aria-current": current ? "page" : null, text: s[1] });
+      // The number of decisions waiting, on every screen.
+      if (s[0] === "approvals" && state && state.pending > 0)
+        a.appendChild(h("span", { class: "count", id: "waiting", text: state.pending }));
       nav.appendChild(a);
     }
     var where = document.getElementById("where");
     if (state && where) where.textContent = state.workspace + "  ·  attestqa " + version;
     document.title = (state && state.pending > 0 ? "(" + state.pending + ") " : "") + "attestqa";
+    drawPopup();
+  }
+
+  // ---- A decision is waiting: the popup, and a desktop notice ----
+  //
+  // The popup only says so and leads to the question. The answer is given on
+  // the run's own screen, where what is being approved can be read.
+
+  var dismissed = {};
+  var announced = null;
+  var popup = h("div", { class: "popup", id: "popup", role: "status", hidden: true });
+  document.body.appendChild(popup);
+  function headOf(w) {
+    return (w.story ? "Story " + w.story : "A run") + " needs your decision";
+  }
+  function notify(w) {
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    try {
+      var n = new Notification("attestqa: " + headOf(w), { body: w.title, tag: w.approvalId });
+      n.onclick = function () {
+        window.focus();
+        location.hash = "#/run/" + w.runId;
+        n.close();
+      };
+    } catch (e) {
+      /* the popup and the count still say it */
+    }
+  }
+  function drawPopup() {
+    var list = (state && state.waiting) || [];
+    var i;
+    // What was already waiting when the page opened is on the screen; only what arrives later is announced.
+    if (state && announced === null) {
+      announced = {};
+      for (i = 0; i < list.length; i++) announced[list[i].approvalId] = true;
+    }
+    var first = null;
+    for (i = 0; i < list.length; i++) {
+      if (announced && !announced[list[i].approvalId]) {
+        announced[list[i].approvalId] = true;
+        notify(list[i]);
+      }
+      if (!first && !dismissed[list[i].approvalId]) first = list[i];
+    }
+    var r = route();
+    var quiet = r.name === "run" || r.name === "approvals" || r.name === "waiting" || r.name === "setup";
+    if (!first || quiet) {
+      popup.hidden = true;
+      popup.removeAttribute("data-shown");
+      return;
+    }
+    var key = first.approvalId + "/" + list.length;
+    if (popup.getAttribute("data-shown") === key) return;
+    popup.setAttribute("data-shown", key);
+    clear(popup);
+    var open = h("button", { type: "button", class: "primary", id: "popup-open", text: "Open it" });
+    open.addEventListener("click", function () {
+      location.hash = "#/run/" + first.runId;
+    });
+    var notNow = h("button", { type: "button", id: "popup-later", text: "Later" });
+    notNow.addEventListener("click", function () {
+      for (var k = 0; k < list.length; k++) dismissed[list[k].approvalId] = true;
+      popup.hidden = true;
+      popup.removeAttribute("data-shown");
+    });
+    add(popup, [
+      h("h3", { text: headOf(first) }),
+      h("p", { text: first.title }),
+      h("div", { class: "row" }, open, notNow, list.length > 1 ? h("span", { class: "muted", text: list.length - 1 + " more waiting" }) : null)
+    ]);
+    popup.hidden = false;
+  }
+  /** Turning the desktop notice on is the browser's question to the person, asked once. */
+  function noticeControl() {
+    if (!("Notification" in window)) return null;
+    if (Notification.permission === "granted")
+      return h("p", { class: "muted", text: "Desktop notices are on: you are told here and on the desktop when a run needs you." });
+    if (Notification.permission === "denied")
+      return h("p", { class: "muted", text: "Desktop notices are blocked for this page in the browser's settings. The Approvals count and the popup still tell you." });
+    var b = h("button", { type: "button", id: "notices", text: "Tell me on the desktop when a run needs me" });
+    b.addEventListener("click", function () {
+      Notification.requestPermission().then(function () {
+        show();
+      });
+    });
+    return h("div", { class: "row" }, b);
   }
   function refreshState() {
     return api("GET", "state").then(function (s) {
@@ -167,7 +257,8 @@ export const CLIENT_SCRIPT = String.raw`
       runs: runs,
       run: run,
       launch: launch,
-      waiting: waiting,
+      waiting: approvals,
+      approvals: approvals,
       coverage: coverage,
       evaluation: evaluation,
       memory: memory,
@@ -209,77 +300,194 @@ export const CLIENT_SCRIPT = String.raw`
     synthdata: "example values from the project's schema (needs SYNTHDATA_CLI in .env)",
     tcg: "the test case generator (needs TCG_URL in .env)"
   };
+  /** "AB#195", "#195" and "195" are one story; a Jira key is written in capitals. */
+  function storyKey(text) {
+    var s = String(text || "").trim();
+    var m = /^(?:AB)?#?(\d+)$/i.exec(s);
+    if (m) return m[1];
+    return /^[A-Za-z][A-Za-z0-9_]*-\d+$/.test(s) ? s.toUpperCase() : "";
+  }
   function newRun() {
-    return Promise.all([api("GET", "settings"), refreshState()]).then(function (got) {
+    return Promise.all([api("GET", "settings"), refreshState(), api("GET", "usual")]).then(function (got) {
       var cfg = got[0];
+      var usual = got[2];
       var form = h("form", { id: "new-run" });
       main.appendChild(h("h1", { text: "New run" }));
-      if (flash) main.appendChild(message(flash, "ok"));
-      flash = "";
       main.appendChild(
         h("p", {
           class: "sub",
-          text: "Starts the same run the terminal would: aqa run, with approvals answered on this page."
+          text: "Pick a story. It reads the story, proposes test cases, and asks you before it writes or runs anything."
         })
       );
-      if (cfg.problem) main.appendChild(message("The config cannot be read: " + cfg.problem, "bad"));
-      var story = h("input", { type: "text", id: "story", placeholder: "AB#12 or SHOP-12", autocomplete: "off" });
+      if (flash) main.appendChild(message(flash, "ok"));
+      flash = "";
+      if (cfg.problem)
+        main.appendChild(
+          h("div", { class: "msg bad", role: "alert" }, "The config cannot be read: " + cfg.problem + ". ", state.setupNeeded ? h("a", { href: "#/setup", text: "Set up this project" }) : null)
+        );
+
+      // -- 1. the story --
+      var story = h("input", { type: "text", id: "story", placeholder: "195, AB#195 or SHOP-12", autocomplete: "off" });
+      var find = h("button", { type: "button", id: "find", text: "Find the story" });
+      var found = h("div", { id: "found" });
       var request = h("input", { type: "text", id: "request", autocomplete: "off" });
+      var note = h("textarea", { id: "note", placeholder: "e.g. use the Backpack and the Bike Light; do not test checkout" });
       var edited = false;
-      story.addEventListener("input", function () {
-        if (!edited) request.value = story.value.trim() ? "Write and run the tests for story " + story.value.trim() : "";
-      });
+      function fill() {
+        if (edited) return;
+        var s = story.value.trim();
+        var n = note.value.trim().replace(/\s+/g, " ");
+        request.value = s ? "Write and run the tests for story " + s + (n ? ". Note from the tester: " + n : "") : "";
+      }
+      story.addEventListener("input", fill);
+      note.addEventListener("input", fill);
       request.addEventListener("input", function () {
         edited = true;
       });
-      add(form, [
-        h("label", { for: "story", text: "Story" }),
-        story,
-        h("p", { class: "muted", text: "It must be in agent.scope.work_items; a run for any other story is refused." }),
-        h("label", { for: "request", text: "Request" }),
-        request
-      ]);
+      function lookUp() {
+        clear(found);
+        var id = storyKey(story.value);
+        if (!id) {
+          found.appendChild(message("Give the story's number (195) or key (SHOP-12).", "bad"));
+          return;
+        }
+        find.disabled = true;
+        found.appendChild(h("p", { class: "muted", text: "Asking the tracker…" }));
+        api("GET", "story/" + encodeURIComponent(id)).then(
+          function (s) {
+            find.disabled = false;
+            clear(found);
+            add(found, [
+              h("p", null, h("b", { text: s.id + " · " + s.title }), "  ", s.state ? h("span", { class: "status", text: s.state }) : null, "  ", h("span", { class: "muted", text: [s.type, s.tracker].filter(Boolean).join(" · ") })),
+              s.criteria
+                ? [h("p", { class: "label", text: "Acceptance criteria" }), h("pre", { class: "prose", text: s.criteria })]
+                : h("p", { class: "muted", text: "The tracker holds no acceptance criteria for this story in the field attestqa reads. A run will say so too." }),
+              s.description ? h("details", null, h("summary", { text: "Description" }), h("pre", { class: "prose", text: s.description })) : null
+            ]);
+          },
+          function (e) {
+            find.disabled = false;
+            clear(found);
+            found.appendChild(message(e.message, "bad"));
+          }
+        );
+      }
+      find.addEventListener("click", lookUp);
+      // Enter in the story field looks the story up; it does not start a run.
+      story.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          lookUp();
+        }
+      });
+      var scope = cfg.scope && cfg.scope.work_items ? cfg.scope.work_items.join(", ") : "";
+      form.appendChild(
+        h(
+          "div",
+          { class: "card" },
+          h("h2", { text: "1. Which story?" }),
+          h("label", { for: "story", text: "Story" }),
+          h("div", { class: "row" }, story, find),
+          h("p", { class: "muted", text: scope ? "It may work on: " + scope + ". A run for any other story is refused." : "A run is refused for a story outside agent.scope.work_items." }),
+          found
+        )
+      );
+
+      // -- 2. the kinds of test --
       var configured = cfg.values ? cfg.values.test_types : [];
-      var kinds = h("fieldset", { class: "card" }, h("legend", { text: "Kinds of test" }));
+      var kinds = h("fieldset", { class: "card" }, h("legend", { text: "2. What kinds of test?" }));
+      var grid = h("div", { class: "grid" });
       var known = state.kinds || [];
-      for (var i = 0; i < known.length; i++)
-        kinds.appendChild(tick("kind", known[i], known[i], configured.indexOf(known[i]) >= 0, false, ""));
+      var meanings = state.kindMeanings || {};
+      for (var i = 0; i < known.length; i++) {
+        var meaning = String(meanings[known[i]] || "").split(" — ")[0];
+        grid.appendChild(
+          h(
+            "label",
+            { class: "tick kind" },
+            h("input", { type: "checkbox", name: "kind", value: known[i], checked: configured.indexOf(known[i]) >= 0 }),
+            h("span", null, h("b", { text: known[i] }), meaning ? h("span", { class: "muted", text: " " + meaning }) : null)
+          )
+        );
+      }
+      kinds.appendChild(grid);
       var laterKinds = state.kindsLater || [];
       for (var j = 0; j < laterKinds.length; j++)
         kinds.appendChild(tick("later", laterKinds[j], laterKinds[j], false, true, "in a later release"));
       kinds.appendChild(
         h("p", {
           class: "muted",
-          text:
-            "Ticked as the config has them. A run with a different set is a different design: the story is designed again and approved again."
+          text: "Ticked as the config has them. A run with a different set is a different design: the story is designed again and approved again."
         })
       );
       form.appendChild(kinds);
-      var extra = h("fieldset", { class: "card" }, h("legend", { text: "Also give the run" }));
+
+      // -- 3. a note --
+      form.appendChild(
+        h("div", { class: "card" }, h("h2", { text: "3. Anything it should know?" }), h("label", { for: "note", text: "A note for this run (optional)" }), note)
+      );
+
+      // -- more --
+      var extra = h("details", { id: "more" }, h("summary", { text: "More options" }));
       var servers = state.extraServers || [];
+      extra.appendChild(h("p", { class: "label", text: "Also give the run" }));
       for (var k = 0; k < servers.length; k++)
         extra.appendChild(tick("server", servers[k], servers[k], false, false, SERVER_NOTES[servers[k]] || ""));
+      add(extra, [
+        h("label", { for: "request", text: "The request, as the run is given it" }),
+        request,
+        h("p", { class: "muted", text: "Written for you from the story and the note. Change it only if you know why." })
+      ]);
       form.appendChild(extra);
-      if (cfg.values) {
-        var v = cfg.values;
-        var budget = count(v.steps) + " steps and " + count(v.tokens) + " tokens";
-        if (v.reserve_steps || v.reserve_tokens)
-          budget +=
-            ", of which " + count(v.reserve_steps) + " steps and " + count(v.reserve_tokens) + " tokens are kept for repairs";
-        form.appendChild(
-          h("p", { class: "sub", id: "budget" }, "Budget: " + budget + ". ", h("a", { href: "#/settings", text: "Change" }))
+
+      // -- what will happen --
+      var v = cfg.values || {};
+      var asksRecord = cfg.writeRecord === "ask" || !cfg.writeRecord;
+      var plan = h("table", { id: "plan" });
+      function step(n, what, asks, why) {
+        plan.appendChild(
+          h("tr", null, h("th", { text: n }), h("td", { text: what }), h("td", null, asks ? h("span", { class: "status waiting", text: "asks you" }) : h("span", { class: "muted", text: why || "no question" })))
         );
       }
-      var wait = h("input", { type: "number", id: "wait", min: 30, max: 86400, value: 1800 });
-      add(form, [
-        h("label", { for: "wait", text: "Wait for each approval (seconds)" }),
-        wait,
-        h("p", { class: "muted", text: "An approval nobody answers in this time counts as denied." })
-      ]);
+      step(1, "It reads the story and the pages it touches.", false);
+      step(2, "It shows you the test cases it proposes.", asksRecord, "no question (the config's policy)");
+      step(3, "It writes the tests and runs them.", !!v.approve_execution, "no question before the run (Settings)");
+      step(
+        4,
+        "If it wants to change how a test finds something on the page.",
+        v.approve_repairs === "always",
+        v.approve_repairs === "on-disagreement" ? "asks only when the page disagrees (Settings)" : "no question (Settings)"
+      );
+      step(5, "If a test fails and it reads that as a defect, it proposes a bug.", asksRecord, "no question (the config's policy)");
+      step(6, "It records the test cases and the results on the story.", asksRecord, "no question (the config's policy)");
+      var card = h("div", { class: "card" }, h("h2", { text: "What will happen" }), h("div", { class: "scroll" }, plan));
+      if (cfg.values) {
+        var budget = count(v.steps) + " steps and " + count(v.tokens) + " tokens";
+        if (v.reserve_steps || v.reserve_tokens)
+          budget += ", of which " + count(v.reserve_steps) + " steps and " + count(v.reserve_tokens) + " tokens are kept for repairs";
+        card.appendChild(h("p", { class: "sub", id: "budget" }, "It stops at the budget: " + budget + ". ", h("a", { href: "#/settings", text: "Change" })));
+      }
+      if (usual.runs > 0)
+        card.appendChild(
+          h("p", {
+            class: "muted",
+            id: "usual",
+            text: "A finished run here usually took about " + count(usual.tokens) + " tokens and " + usual.minutes + " minute(s) (the middle one of the last " + usual.runs + ")."
+          })
+        );
+      var wait = h(
+        "select",
+        { id: "wait" },
+        h("option", { value: 86400, text: "keep waiting (up to a day)" }),
+        h("option", { value: 7200, text: "stop the run after 2 hours" }),
+        h("option", { value: 1800, text: "stop the run after 30 minutes" })
+      );
+      add(card, [h("label", { for: "wait", text: "If I do not answer a question" }), wait, noticeControl()]);
       var start = h("button", { type: "submit", class: "primary", text: "Start the run" });
-      form.appendChild(h("div", { class: "row" }, start));
+      card.appendChild(h("div", { class: "row" }, start, h("span", { class: "muted", text: "Nothing is written to the tracker without a question, unless the table above says otherwise." })));
       var out = h("div");
-      form.appendChild(out);
+      card.appendChild(out);
+      form.appendChild(card);
       form.addEventListener("submit", function (ev) {
         ev.preventDefault();
         clear(out);
@@ -339,7 +547,8 @@ export const CLIENT_SCRIPT = String.raw`
   // ---- Runs ----
 
   function runs() {
-    main.appendChild(h("h1", { text: "Runs" }));
+    main.appendChild(h("div", { class: "row head" }, h("h1", { text: "Runs" }), h("a", { class: "button primary", href: "#/new", text: "New run" })));
+    main.appendChild(h("p", { class: "sub", text: "Every run in this project, newest first." }));
     function poll() {
       return Promise.all([api("GET", "runs"), refreshState()]).then(function (got) {
         section("runs", got[0].runs, function (list) {
@@ -354,28 +563,36 @@ export const CLIENT_SCRIPT = String.raw`
           var body = h("tbody");
           for (var i = 0; i < list.length; i++) {
             var r = list[i];
+            var where;
+            if (r.status === "running" && r.waiting > 0)
+              where = [h("span", { class: "status waiting", text: "needs you" }), " " + String(r.now || "").replace(/^Waiting for you: /, "")];
+            else if (r.status === "running") where = [status("running"), " " + (r.step || "")];
+            else if (r.status === "done") where = "Finished";
+            else where = [status(r.status), r.step ? " after: " + r.step : ""];
+            var result = "";
+            if (r.result)
+              result = [
+                status(r.result.green ? "passed" : "failed"),
+                " " + count(r.result.passed) + " passed, " + count(r.result.failed) + " failed" + (r.result.skipped ? ", " + count(r.result.skipped) + " skipped" : "")
+              ];
             body.appendChild(
               h(
                 "tr",
                 null,
-                h("td", null, h("a", { href: "#/run/" + r.runId, text: when(r.startedAt) || r.runId })),
-                h("td", null, status(r.status), r.waiting > 0 && r.status === "running" ? [" ", status("waiting")] : null),
-                h("td", { text: r.request }),
-                h("td", { text: count(r.events) })
+                h("td", null, h("a", { href: "#/run/" + r.runId, text: r.story ? "Story " + r.story : short(r.request, 60) || r.runId }), r.story ? h("div", { class: "muted", text: short(r.request, 90) }) : null),
+                h("td", { text: when(r.startedAt) || r.runId }),
+                h("td", null, where),
+                h("td", null, result)
               )
             );
           }
           return h(
             "div",
-            { class: "scroll" },
+            { class: "card scroll" },
             h(
               "table",
               null,
-              h(
-                "thead",
-                null,
-                h("tr", null, h("th", { text: "Started" }), h("th", { text: "Status" }), h("th", { text: "Request" }), h("th", { text: "Events" }))
-              ),
+              h("thead", null, h("tr", null, h("th", { text: "Story" }), h("th", { text: "Started" }), h("th", { text: "Where it is" }), h("th", { text: "Result" }))),
               body
             )
           );
@@ -386,11 +603,74 @@ export const CLIENT_SCRIPT = String.raw`
     return poll();
   }
 
-  function waiting() {
-    return api("GET", "approvals").then(function (r) {
-      if (r.approvals.length > 0) location.replace("#/run/" + r.approvals[0].runId);
-      else location.replace("#/runs");
-    });
+  // ---- Approvals: every decision that is waiting, and the last ones given ----
+
+  function waited(iso) {
+    var ms = Date.now() - new Date(iso).getTime();
+    if (isNaN(ms) || ms < 60000) return "waiting since just now";
+    var min = Math.floor(ms / 60000);
+    return "waiting " + (min < 60 ? min + " min" : Math.floor(min / 60) + " h " + (min % 60) + " min");
+  }
+  function approvals() {
+    main.appendChild(h("h1", { text: "Approvals" }));
+    main.appendChild(
+      h("p", { class: "sub", text: "Everything that is waiting for your decision, across all runs. A run stays paused until you answer." })
+    );
+    add(main, noticeControl());
+    function poll() {
+      return Promise.all([api("GET", "approvals"), refreshState()]).then(function (got) {
+        section("waiting", [got[0].waiting, Math.floor(Date.now() / 60000)], function (d) {
+          var list = d[0];
+          if (list.length === 0) return h("p", { class: "sub", id: "none-waiting", text: "Nothing is waiting for you." });
+          var out = [];
+          for (var i = 0; i < list.length; i++) {
+            var w = list[i];
+            out.push(
+              h(
+                "div",
+                { class: "card wait", "data-waiting": w.approvalId },
+                h(
+                  "div",
+                  { class: "row" },
+                  h("span", { class: "status waiting", text: waited(w.requestedAt) }),
+                  h("b", { text: (w.story ? "Story " + w.story + " · " : "") + w.title }),
+                  h("a", { class: "button primary decide", href: "#/run/" + w.runId, text: "Decide" })
+                ),
+                w.hint ? h("p", { class: "sub", text: w.hint }) : null
+              )
+            );
+          }
+          return out;
+        });
+        section("answered", got[0].answered, function (list) {
+          if (list.length === 0) return null;
+          var body = h("tbody");
+          for (var i = 0; i < list.length; i++) {
+            var a = list[i];
+            body.appendChild(
+              h(
+                "tr",
+                null,
+                h("td", { text: when(a.at || a.requestedAt) }),
+                h("td", null, h("a", { href: "#/run/" + a.runId, text: a.story ? "Story " + a.story : "the run" })),
+                h("td", { text: short(a.title, 160) }),
+                h("td", null, status(a.decision), a.by === "timeout" ? " nobody answered in time" : "", a.reason ? " “" + short(a.reason, 200) + "”" : "")
+              )
+            );
+          }
+          return [
+            h("h2", { text: "Answered lately" }),
+            h(
+              "div",
+              { class: "card scroll" },
+              h("table", null, h("thead", null, h("tr", null, h("th", { text: "When" }), h("th", { text: "Story" }), h("th", { text: "Question" }), h("th", { text: "Answer" }))), body)
+            )
+          ];
+        });
+        later(poll, 5000);
+      });
+    }
+    return poll();
   }
 
   // ---- One run, and its approvals ----
@@ -523,7 +803,7 @@ export const CLIENT_SCRIPT = String.raw`
   function approvalCard(a, redraw) {
     var card = h("div", { class: "card wait", "data-approval": a.approvalId });
     var p = a.plain || { title: a.summary, hint: "", blocks: [] };
-    card.appendChild(h("p", { class: "ask", text: "Your approval is needed" }));
+    card.appendChild(h("p", { class: "ask", text: "Your decision" }));
     card.appendChild(h("h3", { text: p.title }));
     if (p.hint) card.appendChild(h("p", { class: "sub", text: p.hint }));
     add(card, plainBlocks(p.blocks));
@@ -815,6 +1095,12 @@ export const CLIENT_SCRIPT = String.raw`
   };
   function memory() {
     main.appendChild(h("h1", { text: "Memory" }));
+    main.appendChild(
+      h("p", {
+        class: "msg",
+        text: "A record for whoever maintains the tests. You do not need this screen to run a story or to answer a question."
+      })
+    );
     main.appendChild(
       h("p", {
         class: "sub",
