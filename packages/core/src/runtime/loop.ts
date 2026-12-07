@@ -21,6 +21,7 @@ import { systemClock } from "./clock.js";
 import type { ContextBuilder } from "./context.js";
 import { OrderedContextBuilder, compactResult, SOURCE_CHARS, STEP_CHARS } from "./context.js";
 import { authorizationFailure, deniedOperationReason, operationKey } from "./denials.js";
+import { suiteFilesWrittenSince } from "./rerun.js";
 import { roleFor, type Role } from "../agents/roles.js";
 import {
   redoesDeniedSnapshot,
@@ -44,6 +45,12 @@ import { splitQualified } from "./tools.js";
  * loop where a reviewer and a model argue through the terminal.
  */
 const MAX_DESIGN_DENIALS = 2;
+/**
+ * The same for the suite's first run. A reviewer who declines it and says what
+ * is wrong with a scenario or a check is asked again after the files change,
+ * this many times; then the run stops, as it does for a design.
+ */
+const MAX_SUITE_DENIALS = 2;
 /** The tool that runs the suite — the one `agent.approve_execution` gates. */
 const SUITE_TOOL = "pw.run_tests";
 
@@ -233,6 +240,42 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
    * person; after one approval, re-runs (a repair, a re-check) go ahead.
    */
   let executionApproved = false;
+  // ---- a declined suite run ---------------------------------------------
+  // Before the first run a person can read the scenarios and what each test
+  // checks (the web page shows them beside the question). "No, this check is
+  // wrong" used to end the run, on the model's own call, or be asked again at
+  // once with nothing changed, on the runtime's. A denial WITH a reason is now
+  // the reviewer's correction: the agent is told it, and the question is put
+  // again once a scenario, a test or a page object has been written, and not
+  // before. A denial with no reason still ends the run: there is nothing to
+  // change.
+  let suiteDenials = 0;
+  let suiteDeniedAt: number | undefined;
+  let suiteDeniedWhy = "";
+  /** A denial the runtime's own run met, for the loop to act on. */
+  let suiteDeclined: { approvalId: string; reason: string } | undefined;
+  /** Records the denial; the sentence the run ends with when it must end. */
+  function suiteDenial(approvalId: string, reason: string): string | undefined {
+    if (!reason.trim()) return `approval ${approvalId} denied by reviewer`;
+    if (suiteDenials >= MAX_SUITE_DENIALS)
+      return (
+        `running the tests was denied ${suiteDenials + 1} times (last reason: ${reason}) — a person ` +
+        "and the agent disagree about what these tests should be, and that is not something " +
+        "another change settles"
+      );
+    suiteDenials++;
+    suiteDeniedWhy = reason;
+    const seen = ledger.read();
+    suiteDeniedAt = seen[seen.length - 1]?.eventId ?? 0;
+    return undefined;
+  }
+  /** True while the reviewer's correction has not been followed by a change. */
+  function awaitingSuiteChange(): boolean {
+    return suiteDeniedAt !== undefined && !suiteFilesWrittenSince(ledger.read(), suiteDeniedAt);
+  }
+  const SUITE_CHANGE_FIRST =
+    "Change the scenario, the test or the page object as the reviewer asked. The reviewer is " +
+    "asked again once one of those files has changed";
   function withExecutionApproval(
     call: { toolName: string },
     v: ReturnType<typeof gate.judge>,
@@ -380,13 +423,20 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
         },
         clock.now(),
       );
-      if (result.decision === "approved" && call.toolName === SUITE_TOOL) executionApproved = true;
+      if (result.decision === "approved" && call.toolName === SUITE_TOOL) {
+        executionApproved = true;
+        suiteDeniedAt = undefined;
+      }
       if (result.decision !== "approved") {
+        if (call.toolName === SUITE_TOOL)
+          suiteDeclined = { approvalId, reason: result.reason ?? "" };
         history.push({
           toolName: call.toolName,
           args: call.args,
           ok: false,
-          summary: `the reviewer declined the run${result.reason ? `: ${result.reason}` : ""}`,
+          summary:
+            `the reviewer declined the run${result.reason ? `: ${result.reason}` : ""}` +
+            (call.toolName === SUITE_TOOL && result.reason ? `. ${SUITE_CHANGE_FIRST}.` : ""),
           ledgerRef: `ledger://${ledger.runId}/approval/${approvalId}`,
           gate: { decision: "denied", reason: result.reason ?? "approval denied" },
         });
@@ -867,9 +917,18 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
       // suite's first failure — the same run again, so the model's first look
       // at a failure is at one that came back.
       for (let i = 0; i < 2; i++) {
+        // Declined, and nothing written since: the same files are the same question.
+        if (awaitingSuiteChange()) break;
         const auto = skill.autoRun?.(ledger.read());
         if (!auto) break;
         await runtimeCall(auto.toolName, auto.args, auto.why);
+        if (suiteDeclined) {
+          const declined = suiteDeclined;
+          suiteDeclined = undefined;
+          const stop = suiteDenial(declined.approvalId, declined.reason);
+          if (stop) return finish("blocked", stop);
+          break;
+        }
         // Triage after it, exactly as after a model-proposed run: the verdicts
         // are what the next turn reads.
         await triageNow();
@@ -1071,6 +1130,10 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
             }
           : judged;
         const quoted = deniedOps.get(operationKey(call.toolName, call.args));
+        const unchanged =
+          call.toolName === SUITE_TOOL &&
+          gateVerdict.decision !== "refuse" &&
+          awaitingSuiteChange();
         verdicts.push({
           call,
           verdict: quoted
@@ -1079,7 +1142,16 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
                 decision: "refuse",
                 reason: deniedOperationReason(operationKey(call.toolName, call.args), quoted),
               }
-            : gateVerdict,
+            : unchanged
+              ? {
+                  ...gateVerdict,
+                  decision: "refuse",
+                  reason:
+                    `the reviewer declined to run the tests and said why: "${suiteDeniedWhy}". ` +
+                    "No scenario, test or page object has been written since, so a run now would " +
+                    `put the same question again. ${SUITE_CHANGE_FIRST}`,
+                }
+              : gateVerdict,
         });
       }
 
@@ -1330,7 +1402,10 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
         );
         approved = result.decision === "approved";
         denialReason = result.reason ?? "";
-        if (approved && calls.some((c) => c.toolName === SUITE_TOOL)) executionApproved = true;
+        if (approved && calls.some((c) => c.toolName === SUITE_TOOL)) {
+          executionApproved = true;
+          suiteDeniedAt = undefined;
+        }
       }
 
       // Execute in order; refused/denied calls are fed back to the model as history.
@@ -1454,7 +1529,22 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
         // The same for an image a person declined as the approved one: the
         // visual test stays failing and is reported; the rest of the run goes on.
         const allSnapshots = asks.every((a) => a.call.toolName === SNAPSHOT_TOOL);
-        if (allSnapshots) {
+        // And for the suite's first run, when the reviewer says what is wrong:
+        // the correction goes to the agent and the question comes back after
+        // the change (`suiteDenial`).
+        const allSuite = asks.every((a) => a.call.toolName === SUITE_TOOL);
+        const suiteStop =
+          allSuite && approvalId && denialReason.trim()
+            ? suiteDenial(approvalId, denialReason)
+            : undefined;
+        if (allSuite && denialReason.trim() && !suiteStop) {
+          notes.push(
+            `The reviewer DECLINED to run the tests: ${denialReason}. ${SUITE_CHANGE_FIRST}. ` +
+              "Change what was objected to and keep the rest.",
+          );
+        } else if (suiteStop) {
+          return finish("blocked", suiteStop);
+        } else if (allSnapshots) {
           notes.push(
             `The reviewer DENIED the image${
               denialReason ? `: ${denialReason}` : ""

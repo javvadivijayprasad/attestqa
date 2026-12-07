@@ -47,6 +47,29 @@ export function isFullRun(args: Record<string, unknown>): boolean {
 // once after every feature-file edit.
 const SUITE_FILE = /\.(spec|test|page)\.[cm]?[jt]sx?$/i;
 
+/**
+ * The files a person reads before the suite's first run: what runs, and the
+ * scenarios it was written from.
+ */
+const REVIEWED_FILE = /\.(spec|test|page)\.[cm]?[jt]sx?$|\.feature$/i;
+
+/**
+ * Whether a scenario, a test or a page object was written after this event.
+ * A reviewer who declined to run the suite and said what to change is asked
+ * again once this is true, and not before: the same files would be the same
+ * question (`runtime/loop.ts`, "a declined suite run").
+ */
+export function suiteFilesWrittenSince(events: AnyRunEvent[], eventId: number): boolean {
+  return completedCalls(events).some(
+    (c) =>
+      c.ok &&
+      c.eventId > eventId &&
+      (c.toolName === "bdd2pw.scaffold" ||
+        ((c.toolName === "fs.write_file" || c.toolName === "fs.replace_in_file") &&
+          REVIEWED_FILE.test(String(c.args["path"] ?? "")))),
+  );
+}
+
 export interface RerunState {
   /** The ledger event id of the last unfiltered run, when there was one. */
   lastFullRun?: number;

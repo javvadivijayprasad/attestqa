@@ -171,3 +171,146 @@ describe("design stage stop rule", () => {
     expect(designProblemKey("D1-44: x")).toBe("x");
   });
 });
+
+/**
+ * Before the suite's first run a person reads the scenarios and what each test
+ * checks. Saying "this check is wrong" used to end the run (the model's own
+ * call) or be asked again at once with nothing changed (the runtime's call).
+ * With a reason, it is now a correction: asked again after a change, not before.
+ */
+describe("a declined suite run", () => {
+  const write = (path: string): ModelDecision => ({
+    calls: [{ toolName: "fs.write_file", args: { path, content: "x" } }],
+    usage: u,
+  });
+  const approvedBy = { decision: "approved" as const, by: "vijay", at: "t" };
+  const denied = (reason?: string) => ({
+    decision: "denied" as const,
+    by: "vijay",
+    at: "t",
+    ...(reason ? { reason } : {}),
+  });
+  function withAnswers(
+    decisions: ModelDecision[],
+    answers: Array<ReturnType<typeof denied> | typeof approvedBy>,
+    autoRun?: Skill["autoRun"],
+  ) {
+    const s = setup(true, decisions);
+    s.tools.add(...tool("fs", "write_file", "write_workspace"));
+    const approver = new ScriptedApprover(answers, approvedBy);
+    const skill: Skill = {
+      ...s.deps.skill,
+      allowedTools: [...s.deps.skill.allowedTools, "fs.write_file"],
+      ...(autoRun ? { autoRun } : {}),
+    };
+    return { ...s, approver, deps: { ...s.deps, approver, skill } };
+  }
+  const asked = (s: { approver: ScriptedApprover }) =>
+    s.approver.asked.map((a) => a.calls.map((c) => c.toolName).join(","));
+  const refusals = (s: { ledger: Ledger }) =>
+    s.ledger
+      .read()
+      .filter((e) => e.kind === "policy")
+      .map((e) => e.payload as { toolName: string; decision: string; reason: string })
+      .filter((p) => p.decision === "refuse");
+
+  it("with a reason, the run goes on and asks again only after a file has changed", async () => {
+    const s = withAnswers(
+      [design, run(1), run(2), write("tests/epic-1.spec.ts"), run(3), done],
+      [approvedBy, denied("AC-2 must check the last price too")],
+    );
+    const result = await runLoop(s.deps);
+    expect(result.status).toBe("done");
+    // The design, the run that was declined, and the run after the change. The
+    // unchanged second attempt is not put to the person.
+    expect(asked(s)).toEqual(["aqa.test_design", "pw.run_tests", "pw.run_tests"]);
+    const refused = refusals(s);
+    expect(refused).toHaveLength(1);
+    expect(refused[0]?.toolName).toBe("pw.run_tests");
+    expect(refused[0]?.reason).toContain(
+      'the reviewer declined to run the tests and said why: "AC-2 must check the last price too"',
+    );
+    expect(refused[0]?.reason).toContain("No scenario, test or page object has been written since");
+    expect(s.tools.calls.filter((c) => c.toolName === "pw.run_tests")).toHaveLength(1);
+  });
+
+  it("a scenario rewritten in the feature file is a change too", async () => {
+    const s = withAnswers(
+      [design, run(1), write("features/epic-1.feature"), run(2), done],
+      [approvedBy, denied("the scenario should say 'cheapest', not 'first'")],
+    );
+    expect((await runLoop(s.deps)).status).toBe("done");
+    expect(asked(s)).toEqual(["aqa.test_design", "pw.run_tests", "pw.run_tests"]);
+    expect(refusals(s)).toHaveLength(0);
+  });
+
+  it("with no reason, the run ends as it did: there is nothing to change", async () => {
+    const s = withAnswers([design, run(1), run(2), done], [approvedBy, denied()]);
+    const result = await runLoop(s.deps);
+    expect(result.status).toBe("blocked");
+    expect(result.summary).toBe("approval apr-0002 denied by reviewer");
+    expect(s.tools.calls.filter((c) => c.toolName === "pw.run_tests")).toHaveLength(0);
+  });
+
+  it("a third denial ends the run", async () => {
+    const s = withAnswers(
+      [
+        design,
+        run(1),
+        write("tests/epic-1.spec.ts"),
+        run(2),
+        write("tests/epic-1.spec.ts"),
+        run(3),
+        done,
+      ],
+      [approvedBy, denied("wrong check"), denied("still wrong"), denied("no")],
+    );
+    const result = await runLoop(s.deps);
+    expect(result.status).toBe("blocked");
+    expect(result.summary).toContain("running the tests was denied 3 times (last reason: no)");
+    expect(s.tools.calls.filter((c) => c.toolName === "pw.run_tests")).toHaveLength(0);
+  });
+
+  it("the runtime's own run is not put again until a file has changed", async () => {
+    // The runtime runs the suite itself until it has run once, as `autoRun` does.
+    const autoRun: Skill["autoRun"] = (events) =>
+      events.some(
+        (e) => e.kind === "call" && (e.payload as { toolName?: string }).toolName === "run_tests",
+      )
+        ? undefined
+        : {
+            toolName: "pw.run_tests",
+            args: { spec: "tests/epic-1.spec.ts" },
+            why: "nothing has run yet",
+          };
+    const s = withAnswers(
+      [done, write("pages/home.page.ts"), done],
+      [denied("AC-1 checks nothing about the price")],
+      autoRun,
+    );
+    const verifier = new ScriptedVerifier([
+      { done: false, gaps: [{ code: "x", message: "not yet" }] },
+      { done: true, gaps: [] },
+    ]);
+    const result = await runLoop({ ...s.deps, skill: { ...s.deps.skill, verifier } });
+    // Asked once, declined; one turn with nothing written and no second question;
+    // then the page object changes and the question comes back.
+    // (The run's closing report is asked about too; this test has no design approval to cover it.)
+    expect(asked(s).filter((a) => a === "pw.run_tests")).toHaveLength(2);
+    expect(s.tools.calls.map((c) => c.toolName)).toContain("pw.run_tests");
+    expect(result.status).toBe("done");
+  });
+
+  it("the runtime's own run, declined with no reason, ends the run", async () => {
+    const autoRun: Skill["autoRun"] = () => ({
+      toolName: "pw.run_tests",
+      args: { spec: "tests/epic-1.spec.ts" },
+      why: "nothing has run yet",
+    });
+    const s = withAnswers([done], [denied()], autoRun);
+    const result = await runLoop(s.deps);
+    expect(result.status).toBe("blocked");
+    expect(result.summary).toBe("approval apr-0001 denied by reviewer");
+    expect(asked(s).filter((a) => a === "pw.run_tests")).toHaveLength(1);
+  });
+});

@@ -412,6 +412,15 @@ approval. With Jira that gives three decisions per story, in order: the test des
 posts the test cases to the QA sub-task), the execution, and any bug — bugs are put to you only
 after execution has finished, for tests still failing in the final run.
 
+From 3.1.0 this is also where you check the scenarios and the script. In the web page (§8)
+the question shows every test as it is written at that moment: its scenario (Given / When /
+Then, from the feature file) and each check its script makes (`expect(…)`), this story's
+tests first. If a scenario or a check is wrong, deny and say which: the reason goes to the
+run, and you are asked again once a scenario, a test or a page object has been changed, not
+before. A third denial ends the run. A denial with no reason ends the run at once, because
+there is nothing for it to change. In the terminal and in the approval file the same holds;
+they show the request without the scenarios, so read the two files yourself there.
+
 **Approving locator repairs.** When a test fails because a locator no longer matches, the run
 reads the page, ranks what is on it and changes the locator in the spec. By default nobody is
 asked. Set `approve_repairs` in the config to see the change first:

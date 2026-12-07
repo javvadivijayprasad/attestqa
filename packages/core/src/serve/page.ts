@@ -97,6 +97,7 @@ details{margin:8px 0}summary{cursor:pointer;color:var(--text-2)}
 .steps li.now{color:var(--accent-text);background:var(--accent);border-color:var(--accent);font-weight:600}
 .steps li.failed{color:var(--critical);border-color:var(--critical);font-weight:600}
 .nowline{font-weight:600;margin:4px 0 12px}
+.checks{margin:2px 0 4px;padding-left:20px}.checks li{overflow-wrap:anywhere;margin:2px 0}
 .why{color:var(--critical);font-size:13px;margin-top:2px;overflow-wrap:anywhere}
 iframe{width:100%;height:78vh;border:1px solid var(--line);border-radius:8px;background:var(--raised)}
 @media (max-width:600px){main{padding:14px 10px 48px}th,td{padding:6px 6px}}

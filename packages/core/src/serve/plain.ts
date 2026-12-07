@@ -156,7 +156,9 @@ function runTests(calls: Call[]): PlainApproval {
     title: "Run the tests",
     hint:
       "Approve, and the tests run against your application in every browser your Playwright " +
-      "project has. Nothing is written to the tracker by this step. Deny, and no test runs.",
+      "project has. Nothing is written to the tracker by this step. Deny with a reason (which " +
+      "scenario or check is wrong), and it is changed and you are asked again. Deny with no " +
+      "reason, and the run ends without running a test.",
     blocks: [{ heading: "What would run", items }],
   };
 }
