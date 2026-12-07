@@ -123,11 +123,13 @@ export const CLIENT_SCRIPT = String.raw`
     ["coverage", "Coverage"],
     ["evaluation", "Evaluation"],
     ["memory", "Memory"],
-    ["settings", "Settings"]
+    ["settings", "Settings"],
+    ["setup", "Set up"]
   ];
   function route() {
     var parts = location.hash.replace(/^#[/]?/, "").split("/");
-    return { name: parts[0] || "runs", id: parts[1] ? decodeURIComponent(parts[1]) : "" };
+    // A folder with no config yet has nothing else to show.
+    return { name: parts[0] || (state && state.setupNeeded ? "setup" : "runs"), id: parts[1] ? decodeURIComponent(parts[1]) : "" };
   }
   function drawNav() {
     var r = route();
@@ -169,7 +171,8 @@ export const CLIENT_SCRIPT = String.raw`
       coverage: coverage,
       evaluation: evaluation,
       memory: memory,
-      settings: settings
+      settings: settings,
+      setup: setup
     }[r.name];
     if (!screen) {
       main.appendChild(message("There is no such screen.", "bad"));
@@ -211,6 +214,8 @@ export const CLIENT_SCRIPT = String.raw`
       var cfg = got[0];
       var form = h("form", { id: "new-run" });
       main.appendChild(h("h1", { text: "New run" }));
+      if (flash) main.appendChild(message(flash, "ok"));
+      flash = "";
       main.appendChild(
         h("p", {
           class: "sub",
@@ -987,6 +992,310 @@ export const CLIENT_SCRIPT = String.raw`
         )
       );
       main.appendChild(h("details", null, h("summary", { text: "The file as it is" }), h("pre", { text: cfg.text })));
+    });
+  }
+
+  // ---- Set up ----
+
+  var ROUTE_LABELS = {
+    anthropic: "Anthropic (Claude)",
+    openai: "OpenAI",
+    "azure-openai": "Azure OpenAI",
+    "claude-gateway": "Claude through a company gateway",
+    gateway: "Company gateway (OpenAI-compatible)",
+    copilot: "GitHub Copilot in VS Code"
+  };
+  var ROUTE_ORDER = ["anthropic", "openai", "azure-openai", "claude-gateway", "gateway", "copilot"];
+  var KEY_NAMES = {
+    anthropic: "ANTHROPIC_API_KEY",
+    openai: "OPENAI_API_KEY",
+    "azure-openai": "AZURE_OPENAI_API_KEY",
+    "claude-gateway": "ANTHROPIC_AUTH_TOKEN",
+    gateway: "AQA_GATEWAY_API_KEY"
+  };
+  function setup() {
+    return Promise.all([api("GET", "setup"), refreshState()]).then(function (got) {
+      var st = got[0];
+      function saved(name) {
+        return st.envSet.indexOf(name) >= 0;
+      }
+      function field(id, label, type, name, placeholder, hint) {
+        var has = name && saved(name);
+        var input = h("input", {
+          type: type,
+          id: id,
+          autocomplete: type === "password" ? "new-password" : "off",
+          placeholder: has ? "saved: leave empty to keep it" : placeholder || ""
+        });
+        return h(
+          "div",
+          null,
+          h("label", { for: id }, label, has ? h("span", { class: "good", text: "  ✓ saved" }) : null),
+          input,
+          hint ? h("p", { class: "muted", text: hint }) : null
+        );
+      }
+      function value(id) {
+        var el = document.getElementById(id);
+        return el ? el.value.trim() : "";
+      }
+      main.appendChild(h("h1", { text: "Set up this project" }));
+      main.appendChild(
+        h("p", {
+          class: "sub",
+          text:
+            "Four parts; each can be tested before you go on. Keys are written to .env in this folder, which git ignores. They are never shown again and never leave this computer."
+        })
+      );
+      if (flash) main.appendChild(message(flash, "ok"));
+      flash = "";
+
+      var folder = h("div", { class: "card" }, h("h2", { text: "1. Project folder" }));
+      folder.appendChild(
+        h(
+          "p",
+          null,
+          h("span", { class: "mono", text: st.workspace }),
+          st.writable ? h("span", { class: "good", text: "  ✓ writable" }) : h("span", { class: "bad", text: "  ✗ not writable" }),
+          st.ignoresMissing.length === 0
+            ? h("span", { class: "good", text: "  ✓ .env is ignored by git" })
+            : h("span", { class: "muted", text: "  .gitignore will be made to cover .env before anything is saved" })
+        )
+      );
+      folder.appendChild(
+        h("p", { class: "muted", text: "The folder you started attestqa in. To use another folder, start it there." })
+      );
+      main.appendChild(folder);
+
+      var form = h("form", { id: "setup" });
+
+      // -- the tracker --
+      var tracker = h(
+        "select",
+        { id: "tracker" },
+        h("option", { value: "ado", text: "Azure DevOps" }),
+        h("option", { value: "jira", text: "Jira" })
+      );
+      if (saved("JIRA_BASE_URL") && !saved("AZURE_DEVOPS_ORG_URL")) tracker.value = "jira";
+      var trackerFields = h("div", { class: "grid" });
+      var trackerOut = h("span", { id: "test-tracker" });
+      function drawTracker() {
+        clear(trackerFields);
+        var jira = tracker.value === "jira";
+        add(
+          trackerFields,
+          jira
+            ? [
+                field("trackerUrl", "Jira address", "text", "JIRA_BASE_URL", st.examples.jira),
+                field("email", "Your Jira email", "text", "JIRA_EMAIL", "you@company.com"),
+                field("trackerToken", "API token", "password", "JIRA_API_TOKEN", "pasted once, then hidden", "From id.atlassian.com, Security, API tokens."),
+                field("scope", "Project key it may work in", "text", "", "SHOP", "It refuses any story outside this project.")
+              ]
+            : [
+                field("trackerUrl", "Organisation address", "text", "AZURE_DEVOPS_ORG_URL", st.examples.ado),
+                field("project", "Project", "text", "AZURE_DEVOPS_PROJECT", "shop"),
+                field("trackerToken", "Access token", "password", "AZURE_DEVOPS_PAT", "pasted once, then hidden", "Needs: read and write work items, read and write test management."),
+                field("scope", "Stories it may work on", "text", "", "100-400", "One id or a range. It refuses any story outside this.")
+              ]
+        );
+      }
+      tracker.addEventListener("change", drawTracker);
+      drawTracker();
+      var testTracker = h("button", { type: "button", id: "do-test-tracker", text: "Test the connection" });
+      add(form, [
+        h(
+          "div",
+          { class: "card" },
+          h("h2", { text: "2. Where the stories are" }),
+          h("label", { for: "tracker", text: "Tracker" }),
+          tracker,
+          trackerFields,
+          h("div", { class: "row" }, testTracker, trackerOut)
+        )
+      ]);
+
+      // -- the model --
+      var model = h("select", { id: "model" });
+      for (var i = 0; i < ROUTE_ORDER.length; i++)
+        if (st.routes.indexOf(ROUTE_ORDER[i]) >= 0)
+          model.appendChild(h("option", { value: ROUTE_ORDER[i], text: ROUTE_LABELS[ROUTE_ORDER[i]] }));
+      for (var r = 0; r < ROUTE_ORDER.length; r++)
+        if (KEY_NAMES[ROUTE_ORDER[r]] && saved(KEY_NAMES[ROUTE_ORDER[r]])) {
+          model.value = ROUTE_ORDER[r];
+          break;
+        }
+      var modelFields = h("div", { class: "grid" });
+      var modelOut = h("span", { id: "test-model" });
+      function drawModel() {
+        clear(modelFields);
+        var m = model.value;
+        if (m === "copilot") {
+          modelFields.appendChild(
+            h("p", {
+              class: "muted",
+              text: "Nothing to set here: stories are then run from VS Code, through the attestqa extension, and count against your Copilot plan."
+            })
+          );
+          return;
+        }
+        var parts = [];
+        if (m === "azure-openai") parts.push(field("modelEndpoint", "Azure OpenAI address", "text", "", st.examples.azureOpenai));
+        if (m === "gateway") parts.push(field("modelEndpoint", "Gateway address", "text", "", st.examples.gateway));
+        if (m === "claude-gateway")
+          parts.push(field("modelEndpoint", "Gateway address", "text", "ANTHROPIC_BASE_URL", "the same as Claude Code's ANTHROPIC_BASE_URL"));
+        parts.push(
+          field(
+            "modelName",
+            m === "azure-openai" ? "Deployment name" : "Model",
+            "text",
+            "",
+            m === "anthropic" || m === "claude-gateway" ? "claude-sonnet-4-6" : m === "openai" ? "e.g. gpt-5.5" : "",
+            m === "anthropic" || m === "claude-gateway" ? "Leave empty for claude-sonnet-4-6." : ""
+          )
+        );
+        parts.push(
+          field("modelKey", m === "claude-gateway" ? "Gateway credential" : "API key", "password", KEY_NAMES[m], "pasted once, then hidden", m === "gateway" ? "Leave empty if the gateway takes no key." : "")
+        );
+        add(modelFields, parts);
+      }
+      model.addEventListener("change", drawModel);
+      drawModel();
+      var tokens = h("input", { type: "number", id: "tokens", min: 10000, step: 10000, value: 1500000 });
+      var testModel = h("button", { type: "button", id: "do-test-model", text: "Test the key" });
+      form.appendChild(
+        h(
+          "div",
+          { class: "card" },
+          h("h2", { text: "3. The AI model" }),
+          h("label", { for: "model", text: "Provider" }),
+          model,
+          modelFields,
+          h("label", { for: "tokens", text: "Spend limit for one run (tokens)" }),
+          tokens,
+          h("p", { class: "muted", text: "The run stops when it reaches this." }),
+          h("div", { class: "row" }, testModel, modelOut)
+        )
+      );
+
+      // -- the application --
+      var browsers = h("div", { class: "row" });
+      for (var b = 0; b < st.browsers.length; b++)
+        browsers.appendChild(tick("browser", st.browsers[b], st.browsers[b], true, false, ""));
+      var appOut = h("span", { id: "test-app" });
+      var testApp = h("button", { type: "button", id: "do-test-app", text: "Open the address" });
+      form.appendChild(
+        h(
+          "div",
+          { class: "card" },
+          h("h2", { text: "4. The application under test" }),
+          h(
+            "div",
+            { class: "grid" },
+            field("appUrl", "Address", "text", "AQA_APP_URL", st.examples.app),
+            field("appUser", "Test user", "text", "AQA_APP_USER", "a test account, never a real one"),
+            field("appPass", "Test password", "password", "AQA_APP_PASS", "pasted once, then hidden")
+          ),
+          h("label", { text: "Browsers" }),
+          browsers,
+          st.hasPlaywrightConfig
+            ? h("p", { class: "muted", text: "This folder has a Playwright config already: it is left as it is, and its browsers are the ones used." })
+            : null,
+          h("div", { class: "row" }, testApp, appOut)
+        )
+      );
+
+      function values() {
+        return {
+          tracker: tracker.value,
+          trackerUrl: value("trackerUrl"),
+          project: value("project"),
+          email: value("email"),
+          trackerToken: value("trackerToken"),
+          scope: value("scope"),
+          model: model.value,
+          modelName: value("modelName"),
+          modelEndpoint: value("modelEndpoint"),
+          modelKey: value("modelKey"),
+          tokens: Number(tokens.value),
+          appUrl: value("appUrl"),
+          appUser: value("appUser"),
+          appPass: value("appPass"),
+          browsers: ticked(form, "browser")
+        };
+      }
+      function tester(button, part, out) {
+        button.addEventListener("click", function () {
+          button.disabled = true;
+          out.className = "muted";
+          out.textContent = "Asking…";
+          api("POST", "setup/test", { part: part, values: values() }).then(
+            function (res) {
+              button.disabled = false;
+              out.className = res.ok === "yes" ? "good" : res.ok === "no" ? "bad" : "muted";
+              out.textContent = (res.ok === "yes" ? "✓ " : res.ok === "no" ? "✗ " : "") + res.message;
+            },
+            function (e) {
+              button.disabled = false;
+              out.className = "bad";
+              out.textContent = "✗ " + e.message;
+            }
+          );
+        });
+      }
+      tester(testTracker, "tracker", trackerOut);
+      tester(testModel, "model", modelOut);
+      tester(testApp, "app", appOut);
+
+      // -- what will be written --
+      var replace = st.hasConfig ? tick("replaceConfig", "1", "Write the config file again from this screen", false, false, "it exists; unticked, it is left as it is") : null;
+      var rows = h("table", null, h("tr", null, h("th", { text: "File" }), h("th", { text: "What" })));
+      function row(file, what) {
+        rows.appendChild(h("tr", null, h("td", { class: "mono", text: file }), h("td", { text: what })));
+      }
+      row(".env", "The keys and the addresses. A value already there is kept unless you type a new one; then the old file is kept beside it.");
+      row("ai-quality.config.yaml", st.hasConfig ? "Exists: left as it is unless you tick the box below." : "Tracker, model, story range, spend limit. Asks you before the tests first run and before anything is written to the tracker.");
+      row("playwright.config.ts", st.hasPlaywrightConfig ? "Exists: left as it is." : "The browsers above; a screenshot, a video and a step recording kept for every failed test.");
+      row(".gitignore", st.ignoresMissing.length === 0 ? "Already covers .env and .aqa/." : ".env and .aqa/ added.");
+      var saveStart = h("button", { type: "submit", class: "primary", id: "save-start", text: "Save and start the first run" });
+      var saveOnly = h("button", { type: "button", id: "save-only", text: "Save only" });
+      var out = h("div", { id: "setup-out" });
+      form.appendChild(
+        h("div", { class: "card" }, h("h2", { text: "What will be written" }), h("div", { class: "scroll" }, rows), replace, h("div", { class: "row" }, saveStart, saveOnly), out)
+      );
+      function save(thenStart) {
+        clear(out);
+        saveStart.disabled = true;
+        saveOnly.disabled = true;
+        api("POST", "setup/save", { values: values(), replaceConfig: ticked(form, "replaceConfig").length > 0 }).then(
+          function (res) {
+            var said = [];
+            if (res.written.length) said.push("Wrote " + res.written.join(", ") + ".");
+            if (res.notes.length) said.push(res.notes.join(". ") + ".");
+            if (res.missing.length) said.push("Still empty in .env: " + res.missing.join(", ") + ".");
+            flash = said.join(" ") || "Nothing needed to change.";
+            if (thenStart && res.missing.length === 0) location.hash = "#/new";
+            else
+              refreshState().then(function () {
+                // Opened with no screen named, the page was here only because nothing was set up.
+                if (route().name === "setup") show();
+                else location.hash = "#/setup";
+              });
+          },
+          function (e) {
+            saveStart.disabled = false;
+            saveOnly.disabled = false;
+            out.appendChild(message(e.message, "bad"));
+          }
+        );
+      }
+      form.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        save(true);
+      });
+      saveOnly.addEventListener("click", function () {
+        save(false);
+      });
+      main.appendChild(form);
     });
   }
 

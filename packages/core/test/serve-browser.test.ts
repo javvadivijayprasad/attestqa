@@ -79,9 +79,12 @@ describe.skipIf(!HAS_BROWSER)("the page in a browser", () => {
         ["evaluation", "Evaluation"],
         ["memory", "Memory"],
         ["settings", "Settings"],
+        ["setup", "Set up"],
       ] as const) {
         await page.goto(`${serving.url}#/${screen}`);
-        await expect.poll(() => page.locator("main h1").first().textContent()).toBe(title);
+        await expect
+          .poll(() => page.locator("main h1").first().textContent())
+          .toBe(title === "Set up" ? "Set up this project" : title);
         await expect.poll(() => page.locator("nav a[aria-current=page]").textContent()).toBe(title);
         expect(await page.locator(".msg.bad").count()).toBe(0);
         expect(

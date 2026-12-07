@@ -132,7 +132,7 @@ const USAGE = `aqa — agentic QA runtime
 
 Usage:
   aqa init [--tracker jira|ado] [--scope <KEY | id-range>] [--url <app url>]
-           [--model anthropic|claude-gateway|azure-openai|gateway|copilot] [--model-endpoint <url>]
+           [--model anthropic|claude-gateway|azure-openai|gateway|copilot|openai] [--model-endpoint <url>]
            [--model-name <name>] [--dir .] [--force]
       Set up a Playwright project for attestqa: writes ai-quality.config.yaml (no secrets),
       a .env with empty credential lines to fill in (never overwritten), and .gitignore
@@ -353,7 +353,8 @@ export async function init(args: string[], io: CliIo, ask: Ask = terminalAsk): P
         "  3  Azure OpenAI\n" +
         "  4  Another OpenAI-compatible company gateway\n" +
         "  5  GitHub Copilot (stories then run from VS Code, through the attestqa extension)\n" +
-        "1-5: ",
+        "  6  OpenAI with an API key\n" +
+        "1-6: ",
     ),
   );
   let modelEndpoint = flag(args, "--model-endpoint");
@@ -379,6 +380,7 @@ export async function init(args: string[], io: CliIo, ask: Ask = terminalAsk): P
       route === "azure-openai" ? "Deployment name: " : "Model name the gateway exposes: ",
     );
   }
+  if (route === "openai") modelName ??= await need("--model-name", "Model name (e.g. gpt-5.5): ");
   const dir = resolve(flag(args, "--dir") ?? ".");
 
   const r = runInit({
@@ -1153,10 +1155,13 @@ export async function serve(
   io: CliIo,
   hooks: { stopped?: Promise<void>; started?: (url: string) => void } = {},
 ): Promise<number> {
-  const configPath = flag(args, "--config");
-  if (!configPath) return (io.err("aqa serve: --config <ai-quality.config.yaml> is required\n"), 1);
+  // With no config yet the page opens on its set-up screen, which writes one:
+  // `aqa serve` in an empty folder is how a project starts.
+  const workspaceDir = resolve(flag(args, "--workspace") ?? ".");
+  const configPath = flag(args, "--config") ?? join(workspaceDir, CONFIG_FILE);
+  if (!existsSync(workspaceDir)) return (io.err(`aqa serve: no folder at ${workspaceDir}\n`), 1);
   if (!existsSync(resolve(configPath)))
-    return (io.err(`aqa serve: no config file at ${resolve(configPath)}\n`), 1);
+    io.err(`aqa serve: no config at ${resolve(configPath)} yet; the page opens on Set up\n`);
   const given = flag(args, "--port");
   const port = given === undefined ? 4317 : Number(given);
   if (!Number.isInteger(port) || port < 0 || port > 65535)
@@ -1167,7 +1172,7 @@ export async function serve(
     serving = await startServer({
       ctx: {
         configFile: resolve(configPath),
-        workspace: resolve(flag(args, "--workspace") ?? "."),
+        workspace: workspaceDir,
         ledgerRoot: resolve(flag(args, "--ledger") ?? ".aqa"),
         liveLine,
       },
