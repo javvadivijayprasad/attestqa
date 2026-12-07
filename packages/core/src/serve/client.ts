@@ -390,17 +390,106 @@ export const CLIENT_SCRIPT = String.raw`
 
   // ---- One run, and its approvals ----
 
+  var KEYWORDS = /^(Given|When|Then|And|But)\b\s*/;
+  function stepLine(text) {
+    var m = KEYWORDS.exec(text);
+    if (!m) return h("div", { class: "step", text: text });
+    return h("div", { class: "step" }, h("b", { text: m[1] + " " }), text.slice(m[0].length));
+  }
+  function caseBox(c) {
+    var box = h("div", { class: "case" });
+    box.appendChild(
+      h("p", { class: "casehead" }, h("b", { text: c.covers }), " ", h("span", { class: "status", text: c.kind }), " ", h("span", { class: "muted", text: c.id + (c.technique ? " · " + c.technique : "") }))
+    );
+    var k;
+    if (c.steps && c.steps.length) {
+      if (c.title) box.appendChild(h("p", { class: "scenario" }, h("b", { text: "Scenario: " }), c.title));
+      for (k = 0; k < c.steps.length; k++) box.appendChild(stepLine(c.steps[k]));
+      return box;
+    }
+    if (c.conditions.length) {
+      box.appendChild(h("p", { class: "label", text: "What the test does" }));
+      var ol = h("ol");
+      for (k = 0; k < c.conditions.length; k++) ol.appendChild(h("li", { text: c.conditions[k] }));
+      box.appendChild(ol);
+    }
+    box.appendChild(h("p", { class: "label", text: "What must then be true" }));
+    box.appendChild(h("p", { class: "expected", text: c.expected }));
+    return box;
+  }
+  function plainBlocks(blocks) {
+    var out = [];
+    for (var i = 0; i < blocks.length; i++) {
+      var b = blocks[i];
+      var k;
+      if (b.heading) out.push(h("h4", { text: b.heading }));
+      if (b.cases) for (k = 0; k < b.cases.length; k++) out.push(caseBox(b.cases[k]));
+      if (b.items && b.items.length) {
+        var ul = h("ul");
+        for (k = 0; k < b.items.length; k++) ul.appendChild(h("li", { text: b.items[k] }));
+        out.push(ul);
+      }
+      if (b.text) out.push(h("pre", { class: "prose", text: b.text }));
+      if (b.change)
+        out.push(
+          h("div", { class: "diff" }, h("div", { class: "del", text: "now:   " + b.change.before }), h("div", { class: "add", text: "after: " + b.change.after }))
+        );
+    }
+    return out;
+  }
+  function progressBar(p) {
+    var ol = h("ol", { class: "steps", "aria-label": "Where the run is" });
+    for (var i = 0; i < p.steps.length; i++)
+      ol.appendChild(h("li", { class: p.steps[i].state, "aria-current": p.steps[i].state === "now" ? "step" : null, text: p.steps[i].name }));
+    var out = [ol, p.now ? h("p", { class: "nowline", role: "status", text: p.now }) : null];
+    if (p.needs && p.needs.length) {
+      var box = h("div", { class: "card" }, h("h3", { text: "What needs a person" }));
+      for (var k = 0; k < p.needs.length; k++) box.appendChild(h("p", { text: p.needs[k] }));
+      out.push(box);
+    }
+    return out;
+  }
+  function resultsTable(r) {
+    var many = false;
+    var i;
+    for (i = 0; i < r.rows.length; i++) if (r.rows[i].browsers.length > 1) many = true;
+    var head = h("tr", null, h("th", { text: "Test" }), h("th", { text: many ? "In each browser" : "Result" }));
+    var table = h("table", null, h("thead", null, head));
+    var body = h("tbody");
+    for (i = 0; i < r.rows.length; i++) {
+      var row = r.rows[i];
+      var cell = h("td");
+      if (many && row.browsers.length) {
+        for (var k = 0; k < row.browsers.length; k++) add(cell, [h("span", { class: "muted", text: row.browsers[k].name + " " }), status(row.browsers[k].status), "  "]);
+      } else cell.appendChild(status(row.status));
+      var name = h("td", null, row.title);
+      if (row.message) name.appendChild(h("div", { class: "why", text: row.message }));
+      body.appendChild(h("tr", null, name, cell));
+    }
+    table.appendChild(body);
+    var line = count(r.passed) + " passed, " + count(r.failed) + " failed" + (r.skipped ? ", " + count(r.skipped) + " skipped" : "");
+    if (r.runs > 1) line += " — the last of " + r.runs + " runs of the suite in this run";
+    return [
+      h("h2", { text: "Test results" }),
+      h("p", null, status(r.green ? "passed" : "failed"), " " + line),
+      h("div", { class: "scroll" }, table)
+    ];
+  }
+
   function approvalCard(a, redraw) {
     var card = h("div", { class: "card wait", "data-approval": a.approvalId });
-    card.appendChild(h("h3", { text: "Your approval is needed" }));
-    card.appendChild(h("p", { text: a.summary }));
-    if (a.note) card.appendChild(h("pre", { text: a.note }));
+    var p = a.plain || { title: a.summary, hint: "", blocks: [] };
+    card.appendChild(h("p", { class: "ask", text: "Your approval is needed" }));
+    card.appendChild(h("h3", { text: p.title }));
+    if (p.hint) card.appendChild(h("p", { class: "sub", text: p.hint }));
+    add(card, plainBlocks(p.blocks));
+    if (a.note) card.appendChild(h("details", null, h("summary", { text: "What the run adds for you" }), h("pre", { text: a.note })));
+    var exact = h("details", null, h("summary", { text: "The exact request, as it is recorded" }), h("p", { class: "muted", text: a.summary }));
     for (var i = 0; i < a.calls.length; i++) {
       var c = a.calls[i];
-      card.appendChild(
-        h("details", null, h("summary", { class: "mono", text: c.toolName }), h("pre", { text: JSON.stringify(c.args, null, 2) }))
-      );
+      add(exact, [h("p", { class: "mono", text: c.toolName }), h("pre", { text: JSON.stringify(c.args, null, 2) })]);
     }
+    card.appendChild(exact);
     var reason = h("textarea", { id: "reason-" + a.approvalId, placeholder: "Say why, so the run and later runs can read it" });
     reason.value = reasons[a.approvalId] || "";
     reason.addEventListener("input", function () {
@@ -454,6 +543,7 @@ export const CLIENT_SCRIPT = String.raw`
             h("p", { class: "sub" }, status(v.status), "  ", h("span", { class: "mono", text: v.runId }), "  ·  " + when(v.startedAt) + where)
           ];
         });
+        section("progress", v.progress, progressBar);
         var mine = null;
         for (var i = 0; i < state.launches.length; i++) if (state.launches[i].runId === id) mine = state.launches[i];
         section("mine", mine ? [mine.state, mine.exitCode] : null, function () {
@@ -484,6 +574,9 @@ export const CLIENT_SCRIPT = String.raw`
           for (var k = 0; k < open.length; k++) out.push(approvalCard(open[k], poll));
           return out;
         });
+        section("results", v.results || null, function (r) {
+          return r ? resultsTable(r) : null;
+        });
         section("tiles", v.stats, function (s) {
           function tile(n, label) {
             return h("div", { class: "tile" }, h("b", { text: count(n) }), h("span", { text: label }));
@@ -501,7 +594,7 @@ export const CLIENT_SCRIPT = String.raw`
         });
         section("stages", v.stages, function (lines) {
           if (lines.length === 0) return null;
-          return [h("h2", { text: "Stages" }), h("pre", { id: "stages", text: lines.join("\n") })];
+          return [h("h2", { text: "Stages, as the terminal shows them" }), h("pre", { id: "stages", text: lines.join("\n") })];
         });
         section("answered", answered, function (list) {
           if (list.length === 0) return null;
@@ -513,7 +606,7 @@ export const CLIENT_SCRIPT = String.raw`
                 "li",
                 null,
                 status(a.decision),
-                " " + short(a.summary, 240) + " — " + (a.by || "") + (a.at ? ", " + when(a.at) : "") + (a.reason ? ": " + a.reason : "")
+                " " + short(a.plain ? a.plain.title : a.summary, 240) + " — " + (a.by || "") + (a.at ? ", " + when(a.at) : "") + (a.reason ? ": " + a.reason : "")
               )
             );
           }

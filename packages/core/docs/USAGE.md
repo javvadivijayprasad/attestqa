@@ -786,16 +786,22 @@ and it is not a server for a team.
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | New run    | Name the story, tick the kinds of test, start. The kinds are ticked as the config has them; kinds that come in a later release are listed and cannot be ticked. |
 | Runs       | Every run in the ledger, newest first, with its status.                                                                                                      |
-| A run      | Its stages as the terminal prints them, its counts, every ledger event (select a line to see the event itself), and any approval waiting for you.            |
+| A run      | Where it is, as six steps (read the story, test cases, write the tests, run the tests, report, finished) with one sentence saying what is happening now; any approval waiting for you; the test results, one row per test and browser; then its stages as the terminal prints them, its counts and every ledger event (select a line to see the event itself). |
 | Coverage   | What `aqa coverage` prints: each story's design items, the test for each, and its last result.                                                               |
 | Evaluation | The page `aqa eval --html` writes, from the `eval.json` in the ledger folder or the workspace.                                                               |
 | Memory     | What `aqa memory list` prints, worked out from the ledgers when the screen opens.                                                                            |
 | Settings   | The kinds of test, the budget and what is kept of it for repairs, and what a person approves.                                                                |
 
 **Approvals.** When a run asks for an approval, "Waiting for you" appears at the top with a count.
-The request is shown as the terminal shows it: the summary, the runtime's note about it (for a test
-design: which items are new, which are already tested, which changed), and each call with its
-arguments. Approve, or deny with a reason. The answer is written to the same approval file that
+The request is said in plain words first (from 3.1.0): what is asked, and what approving and
+denying each do. A test design is shown as its test cases, each under its acceptance criterion
+with what the test does and what must then be true; running the suite says which file runs;
+a write to the tracker says how many test cases, bugs or comments and shows their text; a
+locator repair shows the line as it is now and as it would be. Under it, folded, are the
+runtime's note (for a test design: which items are new, which are already tested, which
+changed) and the exact request as it is recorded, each call with its arguments. The plain
+words are worked out from that record and are not themselves recorded: what you approve is
+the call. Approve, or deny with a reason. The answer is written to the same approval file that
 `--approval file` reads (§4), so answering here, in VS Code, or by editing the file are the same
 act, and whoever answers first is the answer. A request the run stopped waiting for (nobody
 answered in time, or the run has ended) is shown as closed and cannot be answered.

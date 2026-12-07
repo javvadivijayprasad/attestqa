@@ -81,6 +81,23 @@ button:disabled{opacity:.5;cursor:default}
 .msg{padding:8px 12px;border-radius:6px;margin:10px 0;border:1px solid var(--line)}
 .msg.bad{border-color:var(--critical);color:var(--critical)}
 .msg.ok{border-color:var(--good);color:var(--good)}
+.ask{color:var(--warning);font-weight:600;font-size:13px;margin:0}
+.card.wait h3{font-size:18px;margin:2px 0 4px}
+h4{font-size:14px;margin:14px 0 4px}
+.case{border:1px solid var(--line);border-radius:6px;padding:8px 12px;margin:8px 0;background:var(--surface)}
+.case p{margin:3px 0}.case ol{margin:2px 0 4px;padding-left:22px}
+.label{color:var(--text-2);font-size:13px;font-weight:600}
+.scenario{margin-top:6px}.step{padding-left:14px}.step b{color:var(--accent)}
+pre.prose{font-family:inherit;font-size:14px}
+details{margin:8px 0}summary{cursor:pointer;color:var(--text-2)}
+.steps{list-style:none;display:flex;flex-wrap:wrap;gap:6px;padding:0;margin:14px 0 6px}
+.steps li{padding:4px 12px;border-radius:14px;border:1px solid var(--line);color:var(--text-3);font-size:13px}
+.steps li.done{color:var(--good);border-color:var(--good)}
+.steps li.done::before{content:"\\2713  "}
+.steps li.now{color:var(--accent-text);background:var(--accent);border-color:var(--accent);font-weight:600}
+.steps li.failed{color:var(--critical);border-color:var(--critical);font-weight:600}
+.nowline{font-weight:600;margin:4px 0 12px}
+.why{color:var(--critical);font-size:13px;margin-top:2px;overflow-wrap:anywhere}
 iframe{width:100%;height:78vh;border:1px solid var(--line);border-radius:8px;background:var(--raised)}
 @media (max-width:600px){main{padding:14px 10px 48px}th,td{padding:6px 6px}}
 `;
