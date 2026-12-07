@@ -48,3 +48,13 @@ Taken by the maintainer on 5 Dec 2026:
 A paid run of the three new kinds of test, the visual check or the agent split, and the planned
 evaluation of memory off against on. Each is tested without a model: unit tests, replays of the
 recorded runs, and the real CLI and Playwright driven by a scripted model.
+
+## Shipped
+
+**7 Dec 2026.** Tag `v3.0.0` on commit `a91e842`; npm, the Marketplace and the GitHub release carry
+3.0.0; Zenodo DOI 10.5281/zenodo.24937540. Before the tag, the package was packed from the release
+branch and installed into an empty folder: `aqa --version`, `aqa init`, and `aqa serve` over the
+recorded runs, every screen opened in Chromium with no script error and no request leaving the
+machine. No paid run was made, so the section above still stands. The copy of `CITATION.cff` inside
+the 3.0.0 npm package says 2.6.0: the release steps named only the root file, and the copy was
+committed after the tag. `RELEASING.md` now names both.

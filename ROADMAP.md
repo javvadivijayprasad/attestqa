@@ -67,12 +67,16 @@ From a user story in **Jira or Azure DevOps** to governed Playwright tests.
   and new text. A denial leaves the test failing and reported. Off by default. With it, two fixes
   found by testing it: the healer ranks the controls of the whole page, and a locator inside an
   assertion line can be repaired while a design is being completed.
+- **3.0.0** (7 Dec 2026) — one release for what was planned as 2.7.0 to 2.11.0: memory across
+  runs, the local web page (`aqa serve`) with settings, responsive, cross-browser and visual
+  tests, steps and tokens reserved for repair, and the agent split. Each is off until a project
+  asks for it. What is in it and what is not is in the next section.
 
-### Next — 3.0.0, one release for five planned ones
+### 3.0.0, one release for five planned ones
 
 Decided by the maintainer on 5 Dec 2026 (`research/decisions/ADR-009-one-release-3-0-0.md`): what
 the plan of 12 Nov had as 2.7.0 to 2.11.0 ships as one release, **3.0.0**. API testing and the
-stages after it move up one major each. Everything in the table is built on the release branch,
+stages after it move up one major each. Everything in the table shipped on 7 Dec 2026,
 and each new setting is off by default: a project that sets none of them runs as it did on 2.6.0.
 
 | In 3.0.0 | What it is | Planned as |
