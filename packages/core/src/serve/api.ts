@@ -30,6 +30,7 @@ import {
   type Progress,
   type Results,
 } from "./plain.js";
+import { scriptsFor, storyNamed, type ScriptView } from "./scripts.js";
 import type { AgentConfig, AnyRunEvent } from "../types.js";
 
 /** A run id, an approval id: letters, digits, dot, dash, underscore. Never a path. */
@@ -247,6 +248,11 @@ export interface ApprovalRecord {
   calls: Array<{ toolName: string; args: Record<string, unknown> }>;
   /** The same request in words a person can judge (`plain.ts`); the calls stay the record. */
   plain: PlainApproval;
+  /**
+   * For a request to run the suite that nobody has answered yet: the tests it would run,
+   * each with its scenario and the checks its script makes, read from the workspace now.
+   */
+  scripts?: ScriptView[];
   /** What the runtime adds for the reviewer: the cases, the evidence of a repair. */
   note?: string;
   requestedAt: string;
@@ -300,16 +306,30 @@ export function approvalsOf(ctx: ServeContext, runId: string): ApprovalRecord[] 
   // An approval nobody answered in time keeps `decision: null` in its file,
   // while the run recorded it as denied by timeout and went on. The run's own
   // record is the answer: such an approval is not open any more.
-  const answered = answeredInLedger(
-    readEventsTolerant(join(runDir(ctx.ledgerRoot, runId), LEDGER_FILE)),
-  );
+  const events = readEventsTolerant(join(runDir(ctx.ledgerRoot, runId), LEDGER_FILE));
+  const answered = answeredInLedger(events);
+  const request = events.find((e) => e.kind === "request")?.payload as
+    { text?: unknown } | undefined;
+  const story = storyNamed(String(request?.text ?? ""));
   const out: ApprovalRecord[] = [];
   for (const name of readdirSync(dir).sort()) {
     if (!name.endsWith(".json")) continue;
     const r = readApproval(join(dir, name), runId);
     if (!r) continue;
     const a = r.decision === null ? answered.get(r.approvalId) : undefined;
-    out.push(a ? { ...r, ...a } : r);
+    if (a) {
+      out.push({ ...r, ...a });
+      continue;
+    }
+    // Only while the question is open: afterwards the files are no longer what was asked about.
+    const scripts =
+      r.decision === null
+        ? r.calls
+            .filter((c) => c.toolName === "pw.run_tests" && typeof c.args?.["spec"] === "string")
+            .map((c) => scriptsFor(ctx.workspace, String(c.args["spec"]), story))
+            .filter((s): s is ScriptView => !!s && s.tests.length > 0)
+        : [];
+    out.push(scripts.length > 0 ? { ...r, scripts } : r);
   }
   return out;
 }

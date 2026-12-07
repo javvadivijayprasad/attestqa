@@ -437,6 +437,45 @@ export const CLIENT_SCRIPT = String.raw`
     }
     return out;
   }
+  function scriptTest(t) {
+    var box = h("div", { class: "case" });
+    var meta = [t.story ? "story " + t.story : "", t.design || ""].filter(Boolean).join(" · ");
+    box.appendChild(h("p", { class: "casehead" }, h("b", { text: t.title }), " ", t.kind ? h("span", { class: "status", text: t.kind }) : null, " ", h("span", { class: "muted", text: meta })));
+    var k;
+    if (t.steps.length) for (k = 0; k < t.steps.length; k++) box.appendChild(stepLine(t.steps[k]));
+    else box.appendChild(h("p", { class: "muted", text: "No scenario of this name in the feature file." }));
+    box.appendChild(h("p", { class: "label", text: t.checks.length ? "What the script checks (" + t.checks.length + ")" : "The script checks nothing" }));
+    if (t.checks.length) {
+      var ul = h("ul", { class: "checks" });
+      for (k = 0; k < t.checks.length; k++) ul.appendChild(h("li", { class: "mono", text: t.checks[k] }));
+      box.appendChild(ul);
+    }
+    return box;
+  }
+  function scriptBlocks(v) {
+    var mine = [];
+    var others = [];
+    for (var i = 0; i < v.tests.length; i++) (v.tests[i].mine ? mine : others).push(v.tests[i]);
+    var out = [
+      h("h4", { text: "The tests as they are written now" }),
+      h("p", {
+        class: "sub",
+        text:
+          "Read each scenario and the checks its script makes" +
+          (v.feature ? " (" + v.feature + ", " + v.spec + ")" : " (" + v.spec + ")") +
+          ". If a scenario or a check is wrong, deny and say which: the run reads your reason and changes it before asking again."
+      })
+    ];
+    var k;
+    var first = mine.length ? mine : others;
+    for (k = 0; k < first.length; k++) out.push(scriptTest(first[k]));
+    if (mine.length && others.length) {
+      var more = h("details", null, h("summary", { text: others.length + " test(s) of other stories in the same file, which run too" }));
+      for (k = 0; k < others.length; k++) more.appendChild(scriptTest(others[k]));
+      out.push(more);
+    }
+    return out;
+  }
   function progressBar(p) {
     var ol = h("ol", { class: "steps", "aria-label": "Where the run is" });
     for (var i = 0; i < p.steps.length; i++)
@@ -483,6 +522,7 @@ export const CLIENT_SCRIPT = String.raw`
     card.appendChild(h("h3", { text: p.title }));
     if (p.hint) card.appendChild(h("p", { class: "sub", text: p.hint }));
     add(card, plainBlocks(p.blocks));
+    if (a.scripts) for (var s = 0; s < a.scripts.length; s++) add(card, scriptBlocks(a.scripts[s]));
     if (a.note) card.appendChild(h("details", null, h("summary", { text: "What the run adds for you" }), h("pre", { text: a.note })));
     var exact = h("details", null, h("summary", { text: "The exact request, as it is recorded" }), h("p", { class: "muted", text: a.summary }));
     for (var i = 0; i < a.calls.length; i++) {
