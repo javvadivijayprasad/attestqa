@@ -237,6 +237,49 @@ describe("the first run waits for the story's own tests", () => {
     expect(skill(ws).autoRun?.(events)?.why).toBe("nothing has run yet");
   });
 
+  // Run 20261207T174202Z-2cb9bf31 (story 195): the spec was scaffolded with every test of the
+  // story a skeleton, the runtime asked to run it at once, and the result was 9 skipped. The
+  // person had been shown tests that checked nothing, and the real ones ran under that approval.
+  it("does not run while the story's tests are skeletons the generator left", () => {
+    const ws = workspace(false);
+    writeFileSync(join(ws, FEATURE), OTHER_STORY + OWN_SCENARIO);
+    const events = seq([CONTEXT, DESIGN, 2]);
+    const tagged = (test: string): string =>
+      OTHER_TEST + "// @story:44\n// @design:D9\n// @type:functional\n" + test;
+    const fixme =
+      'test.fixme("Story-a signing out ends the session", async ({ page }) => {\n' +
+      '  await test.step("Given I am signed in", async () => {\n    // TODO\n  });\n});\n';
+    writeFileSync(join(ws, SPEC), tagged(fixme));
+    expect(skill(ws).autoRun?.(events)).toBeUndefined();
+    // A test that runs but still holds a step with nothing in it is not written either.
+    const halfWritten =
+      'test("Story-a signing out ends the session", async ({ page }) => {\n' +
+      '  await test.step("Given I am signed in", async () => {\n    await page.goto("/");\n  });\n' +
+      '  await test.step("Then the session has ended", async () => {\n    // TODO: no rule matched\n  });\n});\n';
+    writeFileSync(join(ws, SPEC), tagged(halfWritten));
+    expect(skill(ws).autoRun?.(events)).toBeUndefined();
+    // Written: it runs.
+    const written = halfWritten.replace(
+      "// TODO: no rule matched",
+      'await expect(page.getByText("Signed out")).toBeVisible();',
+    );
+    writeFileSync(join(ws, SPEC), tagged(written));
+    expect(skill(ws).autoRun?.(events)?.why).toBe("nothing has run yet");
+    // And a skeleton the agent leaves when it says it has finished is run, so the run
+    // still ends with a result that names it.
+    writeFileSync(join(ws, SPEC), tagged(fixme));
+    expect(skill(ws).autoRun?.(seq([CONTEXT, DESIGN, 1, "done"]))?.why).toBe("nothing has run yet");
+    // Another story's skeleton is not this run's to wait for.
+    writeFileSync(
+      join(ws, SPEC),
+      "// @story:43\n" +
+        fixme.replace("Story-a signing out ends the session", "Story-b signing in") +
+        "// @story:44\n// @design:D9\n" +
+        written,
+    );
+    expect(skill(ws).autoRun?.(events)?.why).toBe("nothing has run yet");
+  });
+
   it("is not a count of turns: reading the page to write the spec is the work", () => {
     // Booker #93, 20261116T155959Z: the feature at the fifth turn, then six
     // turns of exploring before the spec. A first version ran the suite there.

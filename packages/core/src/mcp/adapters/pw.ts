@@ -503,7 +503,7 @@ export function withUnimplemented(
  * marker the agent can leave behind after writing a working step, so emptiness
  * is read from the body, not from the markers (W14, F-0096).
  */
-function emptyStepTitles(testBody: string): string[] {
+export function emptyStepTitles(testBody: string): string[] {
   const out: string[] = [];
   const open =
     /test\.step\(\s*(["'`])((?:\\.|(?!\1)[\s\S])*?)\1\s*,\s*async\s*\([^)]*\)\s*=>\s*\{/g;
