@@ -142,7 +142,21 @@ export function kindShapeProblems(item: ItemLike, body: string): string[] {
   if (item.type === "responsive") {
     const wanted = viewportsNamed(item.conditions.join(" ; "));
     const sets = /\.setViewportSize\s*\(/.test(body) || /\bviewport\s*:\s*\{/.test(body);
-    const missing = wanted.filter((v) => !new RegExp(`\\bwidth\\s*:\\s*${v.width}\\b`).test(body));
+    // A test may set each width in turn from a list: `for (const width of [390, 768])` with
+    // `setViewportSize({ width, … })`. Then the width is not written in the call, and it counts
+    // when the number stands in the test's code — not in a title, a message or a comment.
+    const fromAName =
+      /\.setViewportSize\s*\(\s*\{[^}]*\bwidth\s*(?:,|\}|:\s*[A-Za-z_$])/.test(body) ||
+      /\.setViewportSize\s*\(\s*[A-Za-z_$]/.test(body);
+    const code = body
+      .replace(/\/\*[\s\S]*?\*\//g, " ")
+      .replace(/(^|[^:])\/\/.*$/gm, "$1")
+      .replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""');
+    const missing = wanted.filter(
+      (v) =>
+        !new RegExp(`\\bwidth\\s*:\\s*${v.width}\\b`).test(body) &&
+        !(fromAName && new RegExp(`(?<![\\w.])${v.width}(?![\\w.])`).test(code)),
+    );
     if (!sets || missing.length > 0)
       out.push(
         `the design checks this at ${wanted.map(size).join(", ")}, and the test ` +
