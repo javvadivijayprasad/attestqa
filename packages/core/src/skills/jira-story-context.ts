@@ -1,5 +1,6 @@
 import type { PreflightDigest, PreflightRead } from "../types.js";
 import { asArray, asRecord } from "../verify/evidence.js";
+import { jiraBugsJql } from "../governance/bug-view.js";
 import { QA_SUMMARY_PREFIX } from "../report/qa-record.js";
 import { featurePathFor, specPathFor, type StoryFacts } from "../design/test-design.js";
 import { storyTextHash } from "../design/fingerprint.js";
@@ -239,7 +240,7 @@ export async function gatherJiraStoryContext(
 
   // ---- open bugs ------------------------------------------------------------
   const q = await read("jira.search", {
-    jql: `project = ${projectKey} AND issuetype = Bug ORDER BY updated DESC`,
+    jql: jiraBugsJql(projectKey),
     maxResults: MAX_BUGS,
   });
   if (!q.ok) {

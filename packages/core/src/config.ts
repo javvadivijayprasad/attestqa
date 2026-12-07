@@ -191,6 +191,21 @@ export function agentConfigFromObject(raw: unknown, source = "<config>"): AgentC
 
   const knowledge = knowledgeConfig(agent["knowledge"], `${source}: agent.knowledge`);
 
+  let bug_as: AgentConfig["bug_as"];
+  if (agent["bug_as"] !== undefined) {
+    const v = str(agent["bug_as"]);
+    if (v !== "linked" && v !== "subtask")
+      throw new ConfigError(`${source}: agent.bug_as must be one of linked, subtask`);
+    bug_as = v;
+  }
+
+  let design_scenarios: boolean | undefined;
+  if (agent["design_scenarios"] !== undefined) {
+    if (typeof agent["design_scenarios"] !== "boolean")
+      throw new ConfigError(`${source}: agent.design_scenarios must be true or false`);
+    design_scenarios = agent["design_scenarios"];
+  }
+
   return {
     model,
     prompt_version,
@@ -205,6 +220,8 @@ export function agentConfigFromObject(raw: unknown, source = "<config>"): AgentC
     ...(approve_repairs !== undefined ? { approve_repairs } : {}),
     // Only when set, like the keys above: a config without it hashes as before.
     ...(knowledge ? { knowledge } : {}),
+    ...(bug_as !== undefined ? { bug_as } : {}),
+    ...(design_scenarios !== undefined ? { design_scenarios } : {}),
     ...(agents ? { agents } : {}),
     ...(models ? { models } : {}),
   };

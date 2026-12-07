@@ -12,6 +12,7 @@ import { extname, join, relative, resolve, sep } from "node:path";
 import { isSecretPath } from "../mcp/adapters/fs.js";
 import { isRunReport } from "../skills/story-context.js";
 import { buildKeywordIndex, type KeywordIndex } from "./bm25.js";
+import { docxText } from "./docx.js";
 import { CHUNKER_VERSION, passagesOf, type Passage } from "./passages.js";
 import { knowledgePathProblem } from "./paths.js";
 
@@ -37,8 +38,15 @@ export const KEYWORDS_FILE = "keywords.json";
 export const KNOWLEDGE_MANIFEST = "manifest.json";
 
 /** Markdown and plain text in 2.4.0; PDF and Word need a parser and come later. */
-export const DOC_EXTENSIONS: readonly string[] = [".md", ".markdown", ".txt"];
+export const DOC_EXTENSIONS: readonly string[] = [".md", ".markdown", ".txt", ".docx"];
 export const MAX_DOC_BYTES = 2_000_000;
+/** A Word file carries its pictures with it; its text is still held to `MAX_DOC_BYTES`. */
+export const MAX_DOCX_BYTES = 30_000_000;
+/** Kinds a person expects to be read and that are not: said, where other files are passed over. */
+const UNREAD: Record<string, string> = {
+  ".pdf": "a PDF, which this version does not read: save it as Word (.docx), Markdown or text",
+  ".doc": "an old Word format (.doc): save it as .docx",
+};
 
 /**
  * Folders never walked: dependencies, version control, and everything this
@@ -108,20 +116,34 @@ export function collectDocuments(
       if (named) problems.push(`${file}: ${reason}`);
       else skipped.set(file, reason);
     };
-    if (!DOC_EXTENSIONS.includes(extname(abs).toLowerCase())) {
+    const ext = extname(abs).toLowerCase();
+    if (!DOC_EXTENSIONS.includes(ext)) {
       // Under a folder, other kinds of file are simply not documents.
       if (named)
-        problems.push(`${file}: not Markdown or plain text (${DOC_EXTENSIONS.join(", ")})`);
+        problems.push(`${file}: not Markdown, plain text or Word (${DOC_EXTENSIONS.join(", ")})`);
+      else if (UNREAD[ext]) skipped.set(file, UNREAD[ext] as string);
       return;
     }
+    // Word keeps a lock file beside a document that is open.
+    if ((file.split("/").pop() ?? "").startsWith("~$")) return;
     if (isSecretPath(file)) return why("a credential file by name");
     if (GENERATED_FILES.has((file.split("/").pop() ?? "").toLowerCase()))
       return why("written by the test generator, not a project document");
     const stat = lstatSync(abs);
-    if (stat.size > MAX_DOC_BYTES) return why(`larger than ${MAX_DOC_BYTES} bytes`);
+    const limit = ext === ".docx" ? MAX_DOCX_BYTES : MAX_DOC_BYTES;
+    if (stat.size > limit) return why(`larger than ${limit} bytes`);
     const bytes = readFileSync(abs);
-    if (bytes.includes(0)) return why("not text");
-    const text = bytes.toString("utf8");
+    let text: string;
+    if (ext === ".docx") {
+      const read = docxText(bytes);
+      if ("problem" in read) return why(read.problem);
+      if (read.text.length > MAX_DOC_BYTES)
+        return why(`more than ${MAX_DOC_BYTES} characters of text`);
+      text = read.text;
+    } else {
+      if (bytes.includes(0)) return why("not text");
+      text = bytes.toString("utf8");
+    }
     if (isRunReport(text)) return why("a run report written by attestqa");
     documents.set(file, {
       file,

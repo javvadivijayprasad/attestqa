@@ -53,6 +53,8 @@ import {
   type ServeContext,
 } from "./api.js";
 import { storyPreview, type JsonFetcher } from "./story.js";
+import { startEvidence } from "./evidence.js";
+import { documentsBuild, documentsPaths, documentsSearch, documentsView } from "./documents.js";
 import { renderPage } from "./page.js";
 import {
   readValues,
@@ -113,6 +115,8 @@ export interface Serving {
   port: number;
   token: string;
   server: Server;
+  /** The second local address, which serves a run's Playwright report and nothing else. */
+  evidencePort: number;
   launches: () => Launch[];
   close: () => Promise<void>;
 }
@@ -374,7 +378,8 @@ export async function startServer(opts: ServeOptions): Promise<Serving> {
     if (get && a === "runs" && b && !c) {
       const view = runView(ctx, b);
       if (!view) throw new HttpError(404, "no such run");
-      return { body: view };
+      const report = evidence.report(b);
+      return { body: report ? { ...view, report } : view };
     }
     if (get && a === "runs" && b && c === "events" && d) {
       const e = runEvent(ctx, b, Number(d));
@@ -396,6 +401,25 @@ export async function startServer(opts: ServeOptions): Promise<Serving> {
       const found = await storyPreview(ctx.workspace, cfg.scope.work_items, b, opts.storyFetcher);
       if (!found.ok) throw new HttpError(404, found.message);
       return { body: found.story };
+    }
+    if (get && a === "documents" && !b) return { body: await documentsView(ctx) };
+    if (post && a === "documents" && b && !c) {
+      const body = (await bodyOf(req)) as Record<string, unknown> | null;
+      const r =
+        b === "paths"
+          ? await documentsPaths(ctx, body?.["paths"])
+          : b === "build"
+            ? await documentsBuild(ctx, opts.version, now)
+            : b === "search"
+              ? documentsSearch(
+                  ctx,
+                  body?.["query"],
+                  typeof body?.["limit"] === "number" ? body["limit"] : undefined,
+                )
+              : undefined;
+      if (!r) throw new HttpError(404, "not found");
+      if (!r.ok) throw new HttpError(409, r.message);
+      return { body: r };
     }
     if (get && a === "coverage" && !b) return { body: { stories: coverageView(ctx) } };
     if (get && a === "memory" && !b) return { body: memoryView(ctx) };
@@ -423,6 +447,8 @@ export async function startServer(opts: ServeOptions): Promise<Serving> {
     }
     throw new HttpError(404, "not found");
   }
+
+  const evidence = await startEvidence(ctx.ledgerRoot);
 
   const server = createServer((req, res) => {
     void (async () => {
@@ -519,11 +545,13 @@ export async function startServer(opts: ServeOptions): Promise<Serving> {
     port,
     token,
     server,
+    evidencePort: evidence.port,
     launches,
     close: () =>
       new Promise((ok) => {
         // Runs this page started end with it: nobody would be left to answer them.
         for (const c of children.values()) if (c.launch.state === "running") stop(c.child);
+        void evidence.close();
         server.close(() => ok());
         server.closeAllConnections?.();
       }),

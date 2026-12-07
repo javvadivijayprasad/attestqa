@@ -179,6 +179,11 @@ ${modelBlock(o)}
   test_types: ["functional", "security", "accessibility", "confirmation"]
   # Ask before the first run of the suite in each run (re-runs after a repair go ahead).
   approve_execution: true
+  # Ask before a failing test's locator is changed, showing the old and the new
+  # (off | on-disagreement | always).
+  approve_repairs: always
+  # The test cases you approve are shown as Given / When / Then.
+  design_scenarios: true
   scope:
     # The stories the agent may read and work on. A story outside this list is
     # refused before anything is spent.${

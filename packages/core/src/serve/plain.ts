@@ -31,6 +31,8 @@ export interface PlainBlock {
   text?: string;
   /** A change: what is there now, and what would be written. */
   change?: { before: string; after: string };
+  /** Something the reader should weigh before approving, said in a sentence. */
+  warning?: string;
 }
 
 export interface PlainApproval {
@@ -204,7 +206,9 @@ function adoWorkItem(calls: Call[]): PlainApproval {
       : `Create ${many(calls.length, "work item")} in Azure DevOps`,
     hint: allBugs
       ? "Approve only if the application really behaves this way and it is a defect. Deny with a " +
-        "reason if the test is wrong or the bug is already known; the run reads your reason."
+        "reason if the test is wrong or the bug is already known; the run reads your reason. " +
+        "The bug is created under its story, with the failing test's screenshot, video and trace " +
+        "attached when the run has them."
       : "Approve, and this is written to Azure DevOps. Deny, and nothing is written.",
     blocks,
   };
@@ -266,6 +270,43 @@ function jiraBug(calls: Call[]): PlainApproval {
   };
 }
 
+/**
+ * A locator that would find less exactly than the one it replaces, in words.
+ *
+ * Run 20261207T174202Z-2cb9bf31 (story 195): the Remove button of a named
+ * product (`item.getByRole("button", { name: "Remove" })`, `item` being the
+ * row of that product) was changed to `page.getByRole("button", { name:
+ * "Remove" }).first()`. The test passed, and no longer showed that the named
+ * product was the one removed. This reads the two texts only: it says what
+ * changed in them, not whether the test is still right, which is the
+ * reviewer's to judge.
+ */
+export function weakerLocator(before: string, after: string): string | undefined {
+  const picks = /\.(first|last)\(\)|\.nth\(\s*\d+\s*\)/;
+  const pick = picks.exec(after);
+  if (pick && !picks.test(before))
+    return (
+      `Weaker than before: the new line takes ${
+        pick[1] ? `the ${pick[1]} match` : "a match by its position"
+      } on the page, ` +
+      "whichever element that is. Check that the test would still fail if the wrong one were used."
+    );
+  const narrows = (s: string): number =>
+    (s.match(/hasText|has:|\{\s*name\s*:|exact\s*:\s*true/g) ?? []).length;
+  if (narrows(after) < narrows(before))
+    return (
+      "Weaker than before: the new line drops a condition the old one had (a name, a text or a " +
+      "filter), so it can match more elements. Check that it still finds only the one meant."
+    );
+  const scoped = /^\s*(?:await\s+)?(?!page\b)[A-Za-z_$][\w$]*\.(?:getBy|locator\()/;
+  if (scoped.test(before) && /\bpage\.(?:getBy|locator\()/.test(after) && !scoped.test(after))
+    return (
+      "Weaker than before: the old line looked inside one part of the page, the new one looks at " +
+      "the whole page. Check that it still finds only the one meant."
+    );
+  return undefined;
+}
+
 function fileChange(calls: Call[], note: string | undefined): PlainApproval {
   const repair = /LOCATOR REPAIR/.test(note ?? "");
   return {
@@ -283,6 +324,9 @@ function fileChange(calls: Call[], note: string | undefined): PlainApproval {
         : {
             heading: str(c.args["path"]),
             change: { before: str(c.args["old"]), after: str(c.args["new"]) },
+            ...(weakerLocator(str(c.args["old"]), str(c.args["new"]))
+              ? { warning: weakerLocator(str(c.args["old"]), str(c.args["new"])) as string }
+              : {}),
           },
     ),
   };

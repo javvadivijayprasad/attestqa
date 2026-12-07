@@ -98,6 +98,9 @@ export const CLIENT_SCRIPT = String.raw`
   function count(n) {
     return Number(n || 0).toLocaleString("en-US");
   }
+  function many(n, one) {
+    return count(n) + " " + one + (Number(n) === 1 ? "" : "s");
+  }
   /** Rebuilds one part of the screen only when what it shows has changed. */
   function section(key, data, build) {
     var el = null;
@@ -119,6 +122,7 @@ export const CLIENT_SCRIPT = String.raw`
 
   var SCREENS = [
     ["new", "New run"],
+    ["documents", "Documents"],
     ["approvals", "Approvals"],
     ["runs", "Runs"],
     ["coverage", "Coverage"],
@@ -254,6 +258,7 @@ export const CLIENT_SCRIPT = String.raw`
     var r = route();
     var screen = {
       new: newRun,
+      documents: documents,
       runs: runs,
       run: run,
       launch: launch,
@@ -308,9 +313,13 @@ export const CLIENT_SCRIPT = String.raw`
     return /^[A-Za-z][A-Za-z0-9_]*-\d+$/.test(s) ? s.toUpperCase() : "";
   }
   function newRun() {
-    return Promise.all([api("GET", "settings"), refreshState(), api("GET", "usual")]).then(function (got) {
+    var docsRead = api("GET", "documents").then(null, function () {
+      return null;
+    });
+    return Promise.all([api("GET", "settings"), refreshState(), api("GET", "usual"), docsRead]).then(function (got) {
       var cfg = got[0];
       var usual = got[2];
+      var docs = got[3];
       var form = h("form", { id: "new-run" });
       main.appendChild(h("h1", { text: "New run" }));
       main.appendChild(
@@ -357,6 +366,7 @@ export const CLIENT_SCRIPT = String.raw`
           function (s) {
             find.disabled = false;
             clear(found);
+            aboutStory(s);
             add(found, [
               h("p", null, h("b", { text: s.id + " · " + s.title }), "  ", s.state ? h("span", { class: "status", text: s.state }) : null, "  ", h("span", { class: "muted", text: [s.type, s.tracker].filter(Boolean).join(" · ") })),
               s.criteria
@@ -369,6 +379,26 @@ export const CLIENT_SCRIPT = String.raw`
             find.disabled = false;
             clear(found);
             found.appendChild(message(e.message, "bad"));
+          }
+        );
+      }
+      // What the project's own documents say about the story that was found.
+      var docsFound = h("div", { id: "docs-found" });
+      function aboutStory(s) {
+        clear(docsFound);
+        if (!docs || !docs.index) return;
+        api("POST", "documents/search", { query: s.title + " " + (s.criteria || ""), limit: 3 }).then(
+          function (r) {
+            clear(docsFound);
+            if (r.passages.length === 0) {
+              docsFound.appendChild(h("p", { class: "muted", text: "No passage in the documents shares words with this story." }));
+              return;
+            }
+            docsFound.appendChild(h("p", { class: "label", text: "What the documents say that may bear on this story" }));
+            for (var p = 0; p < r.passages.length; p++) docsFound.appendChild(passageBox(r.passages[p], true));
+          },
+          function () {
+            clear(docsFound);
           }
         );
       }
@@ -392,6 +422,30 @@ export const CLIENT_SCRIPT = String.raw`
           found
         )
       );
+
+      var docsCard = h("div", { class: "card", id: "docs" }, h("h2", { text: "Requirement documents" }));
+      if (docs && docs.index) {
+        add(docsCard, [
+          h(
+            "label",
+            { class: "tick" },
+            h("input", { type: "checkbox", name: "server", value: "docs", id: "use-docs", checked: true }),
+            h(
+              "span",
+              null,
+              "Let this run search them",
+              h("span", { class: "muted", text: " — " + many(docs.index.passages, "passage") + " from " + many(docs.index.files, "file") + ", read " + when(docs.index.built) })
+            )
+          ),
+          docs.outOfDate ? h("p", { class: "warn" }, "The documents have changed since they were read. ", h("a", { href: "#/documents", text: "Read them again" })) : null,
+          h("p", { class: "muted", text: "The run looks a rule up when the story names it without its value, and says which passage it used. A passage never overrules the story." }),
+          docsFound
+        ]);
+      } else
+        docsCard.appendChild(
+          h("p", { class: "muted" }, "None are read yet. If the project keeps specifications or rules as files, ", h("a", { href: "#/documents", text: "add them" }), " and a run can look values up in them.")
+        );
+      form.appendChild(docsCard);
 
       // -- 2. the kinds of test --
       var configured = cfg.values ? cfg.values.test_types : [];
@@ -431,8 +485,9 @@ export const CLIENT_SCRIPT = String.raw`
       var extra = h("details", { id: "more" }, h("summary", { text: "More options" }));
       var servers = state.extraServers || [];
       extra.appendChild(h("p", { class: "label", text: "Also give the run" }));
+      // The documents have their own card above.
       for (var k = 0; k < servers.length; k++)
-        extra.appendChild(tick("server", servers[k], servers[k], false, false, SERVER_NOTES[servers[k]] || ""));
+        if (servers[k] !== "docs") extra.appendChild(tick("server", servers[k], servers[k], false, false, SERVER_NOTES[servers[k]] || ""));
       add(extra, [
         h("label", { for: "request", text: "The request, as the run is given it" }),
         request,
@@ -450,7 +505,7 @@ export const CLIENT_SCRIPT = String.raw`
         );
       }
       step(1, "It reads the story and the pages it touches.", false);
-      step(2, "It shows you the test cases it proposes.", asksRecord, "no question (the config's policy)");
+      step(2, v.design_scenarios ? "It shows you the test cases it proposes, as Given / When / Then." : "It shows you the test cases it proposes.", asksRecord, "no question (the config's policy)");
       step(3, "It writes the tests and runs them.", !!v.approve_execution, "no question before the run (Settings)");
       step(
         4,
@@ -509,6 +564,144 @@ export const CLIENT_SCRIPT = String.raw`
       });
       main.appendChild(form);
     });
+  }
+
+  // ---- Requirement documents ----
+
+  function passageBox(p, folded) {
+    var head = h("span", null, h("b", { text: p.file }), p.heading ? "  " + p.heading : "", h("span", { class: "muted", text: "  lines " + p.lines + " · changed " + p.modified }));
+    if (folded) return h("details", { class: "case passage" }, h("summary", null, head), h("pre", { class: "prose", text: p.text }));
+    return h("div", { class: "case passage" }, h("p", null, head), h("pre", { class: "prose", text: p.text }));
+  }
+  function documents() {
+    main.appendChild(h("h1", { text: "Requirement documents" }));
+    main.appendChild(
+      h("p", {
+        class: "sub",
+        text: "Specifications and rules the project keeps as files. They are read on this computer and cut into passages; a run can then search them when a story names a rule without its value. Reading them calls no model and sends nothing anywhere."
+      })
+    );
+    var box = h("div", { id: "documents" });
+    main.appendChild(box);
+    var said = "";
+    function draw() {
+      return api("GET", "documents").then(function (d) {
+        clear(box);
+        if (said) box.appendChild(message(said, "ok"));
+        said = "";
+        if (d.locked) box.appendChild(message(d.locked, "bad"));
+
+        // -- 1. where they are --
+        var paths = h("textarea", { id: "doc-paths", placeholder: "docs/requirements", disabled: !!d.locked });
+        paths.value = d.paths.join("\n");
+        var out = h("div");
+        var offer = h("div", { class: "row" });
+        function offered(folder) {
+          var b = h("button", { type: "button", class: "folder", text: "+ " + folder });
+          b.addEventListener("click", function () {
+            var now = paths.value.split("\n").map(function (x) { return x.trim(); }).filter(Boolean);
+            if (now.indexOf(folder) < 0) now.push(folder);
+            paths.value = now.join("\n");
+            b.disabled = true;
+          });
+          return b;
+        }
+        for (var i = 0; i < d.folders.length; i++) if (d.paths.indexOf(d.folders[i]) < 0) offer.appendChild(offered(d.folders[i]));
+        var read = h("button", { type: "button", class: "primary", id: "doc-read", disabled: !!d.locked, text: d.index ? "Save and read them again" : "Save and read the documents" });
+        read.addEventListener("click", function () {
+          clear(out);
+          read.disabled = true;
+          var wanted = paths.value.split("\n").map(function (x) { return x.trim(); }).filter(Boolean);
+          api("POST", "documents/paths", { paths: wanted })
+            .then(function () {
+              if (wanted.length === 0) {
+                said = "No folder is named now. Runs are given no documents.";
+                return null;
+              }
+              return api("POST", "documents/build", {}).then(function (b) {
+                said = "Read " + many(b.files, "file") + " into " + many(b.passages, "passage") + (b.leftOut ? ", " + count(b.leftOut) + " left out (listed below)" : "") + ".";
+              });
+            })
+            .then(draw, function (e) {
+              read.disabled = false;
+              out.appendChild(message(e.message, "bad"));
+            });
+        });
+        box.appendChild(
+          h(
+            "div",
+            { class: "card" },
+            h("h2", { text: "1. Where they are" }),
+            h("label", { for: "doc-paths", text: "Folders (or single files), one on a line" }),
+            paths,
+            offer.firstChild ? h("p", { class: "muted", text: "Folders here that hold documents:" }) : null,
+            offer.firstChild ? offer : null,
+            h("p", {
+              class: "muted",
+              text: "A folder is inside this project (" + ((state && state.workspace) || "the workspace") + ") and is written relative to it. Documents kept elsewhere are copied into a folder here first. Read: " + d.formats.join(", ") + ". A PDF is not read in this version: save it as Word or text."
+            }),
+            h("div", { class: "row" }, read),
+            out
+          )
+        );
+
+        // -- 2. what was read --
+        var card = h("div", { class: "card" }, h("h2", { text: "2. What is read" }));
+        if (d.index)
+          card.appendChild(
+            h("p", { id: "doc-index" }, h("span", { class: "status done", text: "read" }), "  " + many(d.index.passages, "passage") + " from " + many(d.index.files, "file") + ", on " + when(d.index.built) + ".")
+          );
+        else card.appendChild(h("p", { id: "doc-index", class: "muted", text: d.noIndex || "The documents have not been read yet." }));
+        if (d.outOfDate) card.appendChild(h("p", { class: "warn", role: "note", text: d.outOfDate }));
+        for (var q = 0; q < d.problems.length; q++) card.appendChild(message(d.problems[q], "bad"));
+        if (d.files.length > 0) {
+          var t = h("table", { id: "doc-files" }, h("tr", null, h("th", { text: "File" }), h("th", { text: "Text" }), h("th", { text: "Last changed" })));
+          for (var f = 0; f < d.files.length; f++)
+            t.appendChild(h("tr", null, h("td", { text: d.files[f].file }), h("td", { text: count(d.files[f].characters) + " characters" }), h("td", { text: when(d.files[f].modified) })));
+          card.appendChild(h("div", { class: "scroll" }, t));
+        }
+        if (d.leftOut.length > 0) {
+          var left = h("ul", { class: "checks", id: "doc-left" });
+          for (var l = 0; l < d.leftOut.length; l++) left.appendChild(h("li", null, h("b", { text: d.leftOut[l].file }), " — " + d.leftOut[l].why));
+          add(card, [h("p", { class: "label", text: "Left out" }), left]);
+        }
+        box.appendChild(card);
+
+        // -- 3. try it --
+        if (d.index) {
+          var words = h("input", { type: "text", id: "doc-query", placeholder: "password length", autocomplete: "off" });
+          var go = h("button", { type: "button", id: "doc-search", text: "Search" });
+          var hits = h("div", { id: "doc-hits" });
+          var look = function () {
+            clear(hits);
+            api("POST", "documents/search", { query: words.value }).then(
+              function (r) {
+                if (r.passages.length === 0) hits.appendChild(h("p", { class: "muted", text: "No passage has these words. Try the words a document would use." }));
+                for (var p = 0; p < r.passages.length; p++) hits.appendChild(passageBox(r.passages[p], false));
+              },
+              function (e) {
+                hits.appendChild(message(e.message, "bad"));
+              }
+            );
+          };
+          go.addEventListener("click", look);
+          words.addEventListener("keydown", function (ev) {
+            if (ev.key === "Enter") look();
+          });
+          box.appendChild(
+            h(
+              "div",
+              { class: "card" },
+              h("h2", { text: "3. Try a search" }),
+              h("p", { class: "muted", text: "This is the search a run makes: by the words in the passages, best match first, five at most. If the passage you expect is not found here, a run will not find it either." }),
+              h("div", { class: "row" }, words, go),
+              hits
+            )
+          );
+        }
+      });
+    }
+    return draw();
   }
 
   // ---- A run being started ----
@@ -719,6 +912,7 @@ export const CLIENT_SCRIPT = String.raw`
         out.push(
           h("div", { class: "diff" }, h("div", { class: "del", text: "now:   " + b.change.before }), h("div", { class: "add", text: "after: " + b.change.after }))
         );
+      if (b.warning) out.push(h("p", { class: "warn", role: "note", text: b.warning }));
     }
     return out;
   }
@@ -800,7 +994,11 @@ export const CLIENT_SCRIPT = String.raw`
     ];
   }
 
-  function approvalCard(a, redraw) {
+  /** The link to Playwright's own report of the run, which opens beside the page. */
+  function reportLink(href, id) {
+    return h("a", { class: "button", id: id, href: href, target: "_blank", rel: "noopener noreferrer", text: "Open the Playwright report" });
+  }
+  function approvalCard(a, redraw, report) {
     var card = h("div", { class: "card wait", "data-approval": a.approvalId });
     var p = a.plain || { title: a.summary, hint: "", blocks: [] };
     card.appendChild(h("p", { class: "ask", text: "Your decision" }));
@@ -809,6 +1007,10 @@ export const CLIENT_SCRIPT = String.raw`
     add(card, plainBlocks(p.blocks));
     if (a.scripts) for (var s = 0; s < a.scripts.length; s++) add(card, scriptBlocks(a.scripts[s]));
     if (a.note) card.appendChild(h("details", null, h("summary", { text: "What the run adds for you" }), h("pre", { text: a.note })));
+    if (report)
+      card.appendChild(
+        h("p", { class: "evidence" }, reportLink(report, null), h("span", { class: "muted", text: "  The last test run: each test's steps, and for a failed test its screenshot, video and trace." }))
+      );
     var exact = h("details", null, h("summary", { text: "The exact request, as it is recorded" }), h("p", { class: "muted", text: a.summary }));
     for (var i = 0; i < a.calls.length; i++) {
       var c = a.calls[i];
@@ -896,11 +1098,20 @@ export const CLIENT_SCRIPT = String.raw`
           if (v.status !== "running")
             return h("p", { class: "muted", text: open.length + " approval(s) were never answered; the run has ended." });
           var out = [];
-          for (var k = 0; k < open.length; k++) out.push(approvalCard(open[k], poll));
+          for (var k = 0; k < open.length; k++) out.push(approvalCard(open[k], poll, v.report));
           return out;
         });
         section("results", v.results || null, function (r) {
           return r ? resultsTable(r) : null;
+        });
+        section("evidence", v.report || null, function (href) {
+          if (!href) return null;
+          return h(
+            "p",
+            { class: "evidence" },
+            reportLink(href, "report-link"),
+            h("span", { class: "muted", text: "  Every test with its steps; a failed test with its screenshot, its video and its trace (the step-by-step recording). It opens in a new tab and is read from this computer." })
+          );
         });
         section("tiles", v.stats, function (s) {
           function tile(n, label) {
@@ -1186,6 +1397,9 @@ export const CLIENT_SCRIPT = String.raw`
       ]);
       form.appendChild(budget);
       var approvals = h("fieldset", { class: "card" }, h("legend", { text: "What a person approves" }));
+      approvals.appendChild(
+        tick("design_scenarios", "1", "Show the test cases as Given / When / Then", v.design_scenarios, false, "each test case you approve is the scenario that will be written, step by step")
+      );
       approvals.appendChild(tick("approve_execution", "1", "Ask before the suite is run", v.approve_execution, false, ""));
       var repairs = h("select", { id: "approve_repairs" });
       var modes = [
@@ -1226,7 +1440,8 @@ export const CLIENT_SCRIPT = String.raw`
           reserve_tokens: n("reserve_tokens"),
           approve_execution: ticked(form, "approve_execution").length > 0,
           approve_repairs: repairs.value,
-          agents_split: ticked(form, "agents_split").length > 0
+          agents_split: ticked(form, "agents_split").length > 0,
+          design_scenarios: ticked(form, "design_scenarios").length > 0
         };
       }
       form.addEventListener("submit", function (ev) {
@@ -1539,7 +1754,7 @@ export const CLIENT_SCRIPT = String.raw`
         rows.appendChild(h("tr", null, h("td", { class: "mono", text: file }), h("td", { text: what })));
       }
       row(".env", "The keys and the addresses. A value already there is kept unless you type a new one; then the old file is kept beside it.");
-      row("ai-quality.config.yaml", st.hasConfig ? "Exists: left as it is unless you tick the box below." : "Tracker, model, story range, spend limit. Asks you before the tests first run and before anything is written to the tracker.");
+      row("ai-quality.config.yaml", st.hasConfig ? "Exists: left as it is unless you tick the box below." : "Tracker, model, story range, spend limit. Asks you before the tests first run, before a locator is changed and before anything is written to the tracker.");
       row("playwright.config.ts", st.hasPlaywrightConfig ? "Exists: left as it is." : "The browsers above; a screenshot, a video and a step recording kept for every failed test.");
       row(".gitignore", st.ignoresMissing.length === 0 ? "Already covers .env and .aqa/." : ".env and .aqa/ added.");
       var saveStart = h("button", { type: "submit", class: "primary", id: "save-start", text: "Save and start the first run" });

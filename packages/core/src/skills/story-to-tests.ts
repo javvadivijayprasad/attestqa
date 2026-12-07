@@ -1399,6 +1399,7 @@ export function storyToTestsSkill(
       // neighbours' in a shared epic file (W35).
       ...(options.workItem ? { workItem: options.workItem } : {}),
       ...(options.examplesOffered ? { examplesOffered: true } : {}),
+      ...(options.designScenarios ? { designScenarios: true } : {}),
     }),
     // ADR-004: once the design is approved, its test cases go to the story's
     // QA sub-task straight away — covered by that approval, not asked again.

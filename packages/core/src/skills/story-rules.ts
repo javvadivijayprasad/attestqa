@@ -23,6 +23,7 @@ import {
 import { droppedClaims, LOCATOR_CALL } from "../design/claims.js";
 import { rangeValuesOwed } from "../design/stated-ranges.js";
 import { citationProblems } from "../design/citations.js";
+import { scenarioProblems } from "../design/scenario.js";
 import { applyEdit, editHits } from "../design/edits.js";
 import { exhaustedTests, MAX_REPAIRS_PER_TEST, quarantinedTitles } from "../triage/quarantine.js";
 import { missingImports, projectConfigText } from "../framework/survey.js";
@@ -145,6 +146,8 @@ export function makeStoryRefusal(
     workItem?: string;
     /** `synthdata.examples` is among the tools this run offers. */
     examplesOffered?: boolean;
+    /** `agent.design_scenarios`: a design item without its scenario is not put to a person. */
+    designScenarios?: boolean;
   } = {},
 ) {
   const types = opts.testTypes;
@@ -159,7 +162,14 @@ export function makeStoryRefusal(
     call: { toolName: string; args: Record<string, unknown> },
     events: AnyRunEvent[],
   ): string | undefined =>
-    invalidDesign(call, events, types, opts.workspaceDir, opts.examplesOffered === true) ??
+    invalidDesign(
+      call,
+      events,
+      types,
+      opts.workspaceDir,
+      opts.examplesOffered === true,
+      opts.designScenarios === true,
+    ) ??
     designFirst(call, events) ??
     storyRefusal(call, events, where);
 }
@@ -171,6 +181,7 @@ function invalidDesign(
   types: readonly TestType[],
   workspaceDir?: string,
   examplesOffered = false,
+  designScenarios = false,
 ): string | undefined {
   if (call.toolName !== "aqa.test_design") return;
   const facts = storyFacts(events);
@@ -190,6 +201,8 @@ function invalidDesign(
     // Only where the generator is offered: without it the values are the
     // agent's own, as they always were.
     ...(examplesOffered ? rangeValuesOwed(design, events) : []),
+    // Only where the project asked for it (3.1.0): each item with its scenario.
+    ...(designScenarios ? scenarioProblems(call.args) : []),
   ];
   if (problems.length === 0) return;
   return `the test design has ${
