@@ -22,6 +22,14 @@ import { projectFacts, type Fact } from "../memory/facts.js";
 import { confirmationInWords, summaryOf } from "../memory/store.js";
 import { readSourceFiles, storyCoverage, type StoryCoverage } from "../report/coverage.js";
 import { StageTracker } from "../runtime/stages.js";
+import {
+  plainApproval,
+  progressOf,
+  resultsOf,
+  type PlainApproval,
+  type Progress,
+  type Results,
+} from "./plain.js";
 import type { AgentConfig, AnyRunEvent } from "../types.js";
 
 /** A run id, an approval id: letters, digits, dot, dash, underscore. Never a path. */
@@ -154,6 +162,10 @@ export interface RunView {
   stats: ReplayStats;
   /** The stage lines and the closing report, as the terminal shows them. */
   stages: string[];
+  /** The run as steps, and what is happening now, in plain words. */
+  progress: Progress;
+  /** The last result of the suite in this run, one row per test. */
+  results?: Results;
   lines: RunLine[];
   approvals: ApprovalRecord[];
   end?: Record<string, unknown>;
@@ -193,15 +205,20 @@ export function runView(ctx: ServeContext, runId: string): RunView | undefined {
   const request = events.find((e) => e.kind === "request")?.payload as
     { text?: unknown; project?: unknown } | undefined;
   const end = [...events].reverse().find((e) => e.kind === "end");
+  const status = statusOf(events, ctx.stopped?.has(runId));
+  const approvals = approvalsOf(ctx, runId);
+  const results = resultsOf(events);
   return {
     runId,
-    status: statusOf(events, ctx.stopped?.has(runId)),
+    status,
     request: String(request?.text ?? ""),
     startedAt: startedAt(runId),
     stats: computeStats(events),
     stages,
+    progress: progressOf(events, status, approvals.find((a) => a.decision === null)?.plain.title),
+    ...(results ? { results } : {}),
     lines,
-    approvals: approvalsOf(ctx, runId),
+    approvals,
     ...(end ? { end: end.payload as unknown as Record<string, unknown> } : {}),
     ...(request?.project && typeof request.project === "object"
       ? { project: request.project as Record<string, unknown> }
@@ -228,6 +245,8 @@ export interface ApprovalRecord {
   approvalId: string;
   summary: string;
   calls: Array<{ toolName: string; args: Record<string, unknown> }>;
+  /** The same request in words a person can judge (`plain.ts`); the calls stay the record. */
+  plain: PlainApproval;
   /** What the runtime adds for the reviewer: the cases, the evidence of a repair. */
   note?: string;
   requestedAt: string;
@@ -246,11 +265,21 @@ function readApproval(file: string, runId: string): ApprovalRecord | undefined {
     const r = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
     if (typeof r["approvalId"] !== "string" || !Array.isArray(r["calls"])) return undefined;
     const decision = r["decision"];
+    const summary = String(r["summary"] ?? "");
+    const calls = (r["calls"] as unknown[]).filter(
+      (c): c is ApprovalRecord["calls"][number] =>
+        !!c && typeof c === "object" && typeof (c as { toolName?: unknown }).toolName === "string",
+    );
     return {
       runId,
       approvalId: r["approvalId"],
-      summary: String(r["summary"] ?? ""),
-      calls: r["calls"] as ApprovalRecord["calls"],
+      summary,
+      calls,
+      plain: plainApproval({
+        summary,
+        calls: calls.map((c) => ({ toolName: c.toolName, args: c.args ?? {} })),
+        ...(typeof r["note"] === "string" ? { note: r["note"] } : {}),
+      }),
       ...(typeof r["note"] === "string" ? { note: r["note"] } : {}),
       requestedAt: String(r["requestedAt"] ?? ""),
       decision: decision === "approved" || decision === "denied" ? decision : null,
