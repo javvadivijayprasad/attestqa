@@ -1052,6 +1052,23 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
           },
           clock.now(),
         );
+        // The healer ending its turn is not the run ending. It has said there
+        // is no locator to change for the test it was held for; that test goes
+        // back to the run's own agent, which can correct it or propose a bug,
+        // and the verifier is asked only when that agent has finished.
+        if (role.name === "heal" && role.test) {
+          ledger.append(
+            "agent",
+            {
+              role: "heal",
+              because: `the repair step proposed no change for "${role.test}"`,
+              tools: role.tools,
+              stoodDown: role.test,
+            },
+            clock.now(),
+          );
+          continue;
+        }
         // Triage first, and write it down before anything reads it. The
         // verifier then sees the verdicts in `events` like any other fact about
         // the run, rather than being handed them — which is what lets a later
@@ -1071,7 +1088,8 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
           workspaceDir: deps.workspaceDir,
         });
         ledger.append("verify", verdict, clock.now());
-        if (verdict.done) return finish("done", decision.note ?? "goal verified");
+        if (verdict.done)
+          return finish("done", closingWords(decision.note ?? "") || "goal verified");
         if (retriedAfterGaps)
           return finish(
             "blocked",
@@ -1642,4 +1660,17 @@ export function withRuntimeArgs(
     toolName: proposed.toolName,
     args: { ...(tool.defaultArgs ?? {}), ...proposed.args, ...(tool.pinnedArgs ?? {}) },
   };
+}
+
+/**
+ * A run's closing summary, without the words a model says to itself before it:
+ * "No further tool calls." (run 20261208T162208Z-dd6ddce6) and "Stopping here."
+ * (20261208T205006Z-b64f5142) opened the summary a person reads on the run's
+ * page and in the tracker. Only those openings are taken off; the rest is the
+ * model's own account, unchanged.
+ */
+export function closingWords(note: string): string {
+  return note
+    .replace(/^\s*(?:(?:no further tool calls(?: are needed)?|stopping here)\s*[.:!]\s*)+/i, "")
+    .trim();
 }

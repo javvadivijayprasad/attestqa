@@ -7,7 +7,7 @@ import type { ChildProcess } from "node:child_process";
 import { chromium, type Browser, type Page } from "@playwright/test";
 import { startServer, type Serving } from "../src/serve/server.js";
 import type { ServeContext } from "../src/serve/api.js";
-import { ENDED, project, RUNNING, waitingApproval } from "./serve-fixture.js";
+import { ENDED, FIXTURE, project, RUNNING, waitingApproval } from "./serve-fixture.js";
 import { reportRoot } from "../src/serve/evidence.js";
 
 /**
@@ -212,6 +212,35 @@ describe.skipIf(!HAS_BROWSER)("the page in a browser", () => {
     await expect.poll(() => page.locator("#events li").count()).toBeGreaterThan(40);
     await page.close();
     expect(problems).toEqual([]);
+  }, 60000);
+
+  it("waits on the run's page while the run it started has not written anything yet", async () => {
+    const before = spawned.length;
+    const page = await open();
+    await page.goto(`${serving.url}#/new`);
+    await page.locator("#story").fill("AB#13");
+    await page.getByRole("button", { name: "Start the run" }).click();
+    await expect.poll(() => spawned.length).toBe(before + 1);
+    // The run has its name seconds before its ledger has a line (20261208T162208Z-dd6ddce6).
+    const id = "20261203T100000Z-cccccccc";
+    spawned[before]!.child.stderr.write(`aqa run ${id}: "x"\n`);
+    await expect.poll(() => page.url(), { timeout: 15000 }).toContain(`#/run/${id}`);
+    await expect.poll(() => page.locator("main h1").textContent()).toBe("Starting the run");
+    await page.waitForTimeout(1500);
+    expect(await page.locator(".msg.bad").count()).toBe(0);
+    mkdirSync(join(ctx.ledgerRoot, "runs", id), { recursive: true });
+    writeFileSync(
+      join(ctx.ledgerRoot, "runs", id, "events.jsonl"),
+      FIXTURE.join("\n").split(ENDED).join(id) + "\n",
+    );
+    await expect
+      .poll(() => page.locator("#events li").count(), { timeout: 15000 })
+      .toBeGreaterThan(40);
+    expect(await page.locator("main h1").first().textContent()).not.toBe("Starting the run");
+    await page.close();
+    // The browser logs each "not yet" answer; nothing else may be there.
+    expect(problems.filter((m) => !m.includes("404"))).toEqual([]);
+    problems.length = 0;
   }, 60000);
 
   it("opens a run's Playwright report from the run's screen, at the second address", async () => {

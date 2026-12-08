@@ -821,7 +821,7 @@ and it is not a server for a team.
 | Documents  | The project's requirement documents: name the folders, read them, and try the search a run makes (below). |
 | Runs       | Every run, newest first: its story, when it started, where it is ("needs you" when a decision is waiting) and its last result. |
 | Approvals  | Every decision that is waiting, across all runs, with how long it has waited and a **Decide** button; below, the last answers given. The tab shows the number waiting. |
-| A run      | Where it is, as six steps (read the story, test cases, write the tests, run the tests, report, finished) with one sentence saying what is happening now; any approval waiting for you; the test results, one row per test and browser; then its stages as the terminal prints them, its counts and every ledger event (select a line to see the event itself). When the run has run the tests, **Open the Playwright report** opens Playwright's own report of the last run of the suite. |
+| A run      | Where it is, as six steps (read the story, test cases, write the tests, run the tests, report, finished) with one sentence saying what is happening now; when a run ended with something left for you (the ledger's status `blocked`), the page says **needs a person** and lists what is left in plain words under "What needs a person"; any approval waiting for you; the test results, one row per test and browser; then its stages as the terminal prints them, its counts and every ledger event (select a line to see the event itself). When the run has run the tests, **Open the Playwright report** opens Playwright's own report of the last run of the suite. |
 | Coverage   | What `aqa coverage` prints: each story's design items, the test for each, and its last result.                                                               |
 | Evaluation | The page `aqa eval --html` writes, from the `eval.json` in the ledger folder or the workspace.                                                               |
 | Memory     | What `aqa memory list` prints, worked out from the ledgers when the screen opens.                                                                            |
@@ -896,7 +896,10 @@ test case you approve is the scenario that will be written: its name and its ste
 comes without them is sent back before you are asked. The scenario then written to the feature
 file must keep what you approved: each part (Given, When, Then), each check and each quoted value.
 A step may be reworded so that the generator understands it, and a step may be added; anything
-else is refused and has to come back to you as a changed design.
+else is refused and has to come back to you as a changed design. The same holds when a test
+fails: if the page does not show a text your approved test case expects (the button reads
+"Remove" where "Remove from cart" was approved), that is put to you as a possible bug, not as a
+locator repair that changes the expected text.
 
 **Approvals.** When a run asks for an approval, the **Approvals** tab shows a count and a small box appears at the bottom right of whatever screen you are on, naming the story. The box only leads to the question: **Open it** goes to the run, **Later** puts the box away and leaves the count. You answer on the run's own screen, where what you are approving can be read. With **Tell me on the desktop when a run needs me** (New run, Approvals) the browser asks once for permission and then also shows a desktop notice. A run started from the page waits a day for an answer unless you choose a shorter wait.
 The request is said in plain words first (from 3.1.0): what is asked, and what approving and

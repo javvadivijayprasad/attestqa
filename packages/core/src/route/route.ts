@@ -91,6 +91,42 @@ export function chooseRoute(input: RouteInput): RouteDecision {
         "action (npm init playwright@latest). If the suite lives elsewhere, point --workspace at it.",
     };
 
+  // Run 20261208T020856Z-09660dbf was started on #221, the bug the run before
+  // had filed for story 217. It was read as a story with no acceptance criteria,
+  // and a person was twice asked to approve a test case whose expected result
+  // was the defect: the page displays "Remove" and not "Remove from cart".
+  if (facts?.ownBug) {
+    const item = String(facts.story?.id ?? "this item");
+    const of = facts.ownBug.story;
+    if (facts.ownBug.record === "qa")
+      return {
+        path: "P0",
+        because: { ownRecord: "qa", ...(of !== undefined ? { story: of } : {}) },
+        reason: "the item is the QA sub-task this tool keeps, not a story",
+        deny: [],
+        stop:
+          `${item} is the QA sub-task attestqa keeps for a story: it holds that story's test ` +
+          "cases and the results of each run. It is not a story, and Jira lets nothing be filed " +
+          "under a sub-task. " +
+          (of !== undefined
+            ? `It belongs to ${String(of)}: start the run on ${String(of)} instead.`
+            : "Start the run on the story it belongs to instead."),
+      };
+    return {
+      path: "P0",
+      because: { ownBug: true, ...(of !== undefined ? { story: of } : {}) },
+      reason: "the item is a bug this tool filed, not a story",
+      deny: [],
+      stop:
+        `${item} is a bug that attestqa filed in an earlier run, not a story. A run writes tests ` +
+        "from what a story requires; a bug says what the application does wrong, and tests written " +
+        "from it would expect the fault. " +
+        (of !== undefined
+          ? `It was filed for ${String(of)}: start the run on ${String(of)} instead.`
+          : "Start the run on the story it was filed for instead."),
+    };
+  }
+
   const featurePath = facts ? featurePathFor(facts) : undefined;
   const specPath = facts ? specPathFor(facts) : undefined;
   const story = facts?.story?.id;

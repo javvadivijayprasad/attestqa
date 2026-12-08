@@ -265,3 +265,59 @@ describe("run 20261207T231024Z (story 211): the scenarios a person approved", ()
     expect(said).toContain("Given I am on the sign-in page");
   });
 });
+
+describe("run 20261208T003707Z (story 217): a name that is the approved expectation", () => {
+  const events = ledger("20261208T003707Z-fe4f22b6");
+
+  it("refuses the repair that changed the expected button text to what the page shows (event 148)", () => {
+    const said = judge(events, 148) ?? "";
+    expect(said).toMatch(/this edit takes "Remove from cart" out of "AC-2 After adding/);
+    expect(said).toContain('D10: And the page displays "Remove from cart"');
+    expect(said).toContain("possible defect");
+  });
+
+  it("allows the write that added the story's tests (event 121)", () => {
+    expect(judge(events, 121)).toBeUndefined();
+  });
+});
+
+describe("run 20261208T165746Z (SCRUM-42): a value mentioned is not a value checked", () => {
+  const events = ledger("20261208T165746Z-495fb1db");
+  // The refused proposal has no call event; judge the model's proposal itself.
+  const proposed = (eventId: number, change?: (args: Record<string, unknown>) => void) => {
+    const i = events.findIndex((e) => e.eventId === eventId);
+    const p = (events[i] as AnyRunEvent).payload as unknown as Record<string, unknown>;
+    const args = { ...(asRecord(p["args"]) ?? {}) };
+    change?.(args);
+    const refuse = makeStoryRefusal({ testTypes: ["functional", "accessibility"] });
+    return refuse({ toolName: String(p["toolName"]), args }, events.slice(0, i));
+  };
+
+  it("allows implementing the unbound step: the fixme, the [SKIPPED] title and the TODO go, the check stays (event 142)", () => {
+    expect(proposed(142) ?? "").not.toContain("this edit takes");
+  });
+
+  it("has a feature file to look for, though the story has no epic above it", async () => {
+    const { storyFacts, featurePathFor, specPathFor } =
+      await import("../src/design/test-design.js");
+    const facts = storyFacts(events);
+    expect(facts?.epic).toBeUndefined();
+    expect(featurePathFor(facts!)).toBe(
+      "features/story-scrum-42-customer-looks-at-one-product-on-its-own-page.feature",
+    );
+    expect(specPathFor(facts!)).toBe(
+      "tests/story-scrum-42-customer-looks-at-one-product-on-its-own-page.spec.ts",
+    );
+  });
+
+  it("still refuses the same edit when the check itself loses the value", () => {
+    const said =
+      proposed(142, (args) => {
+        args["new"] = String(args["new"]).replace(
+          'getByText("Sauce Labs Backpack")',
+          'getByText("Sauce Labs")',
+        );
+      }) ?? "";
+    expect(said).toMatch(/this edit takes "Sauce Labs Backpack" out of "AC-3 Back to products/);
+  });
+});

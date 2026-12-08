@@ -60,6 +60,54 @@ function workspace(files: Record<string, string>): string {
 const EPIC_FEATURE = "features/epic-42-customer-account-access.feature";
 const EPIC_SPEC = "tests/epic-42-customer-account-access.spec.ts";
 
+describe("a run started on a bug this tool filed", () => {
+  // Run 20261208T020856Z-09660dbf: started on #221, the bug filed for story
+  // 217, and a person was asked to approve a test case that expected the fault.
+  const ownBug = (story?: number): StoryFacts =>
+    ({
+      acceptanceCriteria: [],
+      bugs: [],
+      tasks: [],
+      story: { id: 221, title: 'AC-2: shows "Remove" instead of "Remove from cart"' },
+      ownBug: story === undefined ? {} : { story },
+    }) as unknown as StoryFacts;
+
+  it("stops before the model has a turn, and names the story to run instead", () => {
+    const d = chooseRoute({
+      facts: ownBug(217),
+      workspaceDir: workspace({}),
+      frameworkFound: true,
+    });
+    expect(d.path).toBe("P0");
+    expect(d.because).toEqual({ ownBug: true, story: 217 });
+    expect(d.stop).toContain("221 is a bug that attestqa filed in an earlier run, not a story");
+    expect(d.stop).toContain("start the run on 217 instead");
+  });
+
+  it("says so too when the tracker does not say which story", () => {
+    const d = chooseRoute({ facts: ownBug(), workspaceDir: workspace({}), frameworkFound: true });
+    expect(d.stop).toContain("Start the run on the story it was filed for instead");
+  });
+
+  it("stops the same way on the QA sub-task it keeps for a story (20261208T173113Z)", () => {
+    const d = chooseRoute({
+      facts: {
+        acceptanceCriteria: [],
+        bugs: [],
+        tasks: [],
+        story: { id: "SCRUM-43", title: "QA (attestqa): tests for SCRUM-42" },
+        ownBug: { story: "SCRUM-42", record: "qa" },
+      } as unknown as StoryFacts,
+      workspaceDir: workspace({}),
+      frameworkFound: true,
+    });
+    expect(d.path).toBe("P0");
+    expect(d.because).toEqual({ ownRecord: "qa", story: "SCRUM-42" });
+    expect(d.stop).toContain("SCRUM-43 is the QA sub-task attestqa keeps for a story");
+    expect(d.stop).toContain("start the run on SCRUM-42 instead");
+  });
+});
+
 describe("the route is decided by what is on disk", () => {
   it("stops the run when there is no framework at all", () => {
     const d = chooseRoute({ facts: facts(1), workspaceDir: workspace({}), frameworkFound: false });

@@ -239,3 +239,21 @@ describe("a failing test whose bug was filed is not an open decision (20261021T2
     );
   });
 });
+
+describe("a run the route stopped", () => {
+  it("shows no stage it never entered (run 20261208T201058Z, started on a bug)", () => {
+    const out = play([
+      ev("request", { text: "Write and run the tests for story SCRUM-44" }),
+      ev("route", { path: "P0", because: { ownBug: true, story: "SCRUM-42" } }),
+      ev("end", {
+        status: "blocked",
+        summary: "SCRUM-44 is a bug that attestqa filed",
+        exitCode: 2,
+      }),
+    ]);
+    expect(out).not.toContain("Test design");
+    expect(out).not.toContain("Creating defects");
+    expect(out).toContain("The suite did not run.");
+    expect(out).toContain("SCRUM-44 is a bug that attestqa filed");
+  });
+});

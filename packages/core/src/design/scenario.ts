@@ -170,3 +170,57 @@ export function strayFromApproved(approved: ApprovedScenario, written: string[])
     );
   return lost;
 }
+
+/**
+ * The quoted values of an approved scenario's Then steps (an And or But after a
+ * Then with it): what the test case expects the page to show, in the words a
+ * person approved.
+ */
+export function expectedValues(approved: ApprovedScenario): string[] {
+  const out = new Set<string>();
+  let then = false;
+  for (const raw of approved.steps) {
+    const k = /^(Given|When|Then|And|But)\s/.exec(raw.trim())?.[1];
+    if (k === "Given" || k === "When") then = false;
+    if (k === "Then") then = true;
+    if (!then) continue;
+    for (const m of raw.matchAll(/"([^"]+)"/g)) out.add((m[1] as string).trim());
+  }
+  return [...out];
+}
+
+/**
+ * The approved expectation a locator names, when it names one: the accessible
+ * name of a `getByRole(…, { name })` or the text of a `getByText(…)` that is,
+ * word for word, a value an approved Then step expects.
+ *
+ * Run 20261208T003707Z-fe4f22b6 (story 217): the approved scenario said
+ * `And the page displays "Remove from cart"`, written as
+ * `expect(page.getByRole("button", { name: "Remove from cart" })).toBeVisible()`.
+ * The page's button reads "Remove". The failure is "element(s) not found", which
+ * reads as a broken locator, and the repair offered and approved was the name
+ * "Remove": the test passed and the difference it was written to find was
+ * gone. In such a locator the name is the claim.
+ */
+export function expectationNamedBy(
+  selector: string,
+  approved: Map<string, ApprovedScenario>,
+): { value: string; id: string; step: string } | undefined {
+  const named =
+    /\bname:\s*(["'`])((?:\\.|(?!\1).)+)\1/.exec(selector)?.[2] ??
+    /\bgetByText\(\s*(["'`])((?:\\.|(?!\1).)+)\1/.exec(selector)?.[2];
+  if (!named) return undefined;
+  const value = named.replace(/\\(["'`])/g, "$1").trim();
+  for (const [id, sc] of approved) {
+    if (!expectedValues(sc).includes(value)) continue;
+    const step = sc.steps.find((s) => s.includes(`"${value}"`)) ?? "";
+    return { value, id, step };
+  }
+  return undefined;
+}
+
+/** How many times `value` stands in `text` as a whole value, not inside a longer word. */
+export function timesIn(text: string, value: string): number {
+  const esc = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return (text.match(new RegExp(`(?<![\\w])${esc}(?![\\w])`, "g")) ?? []).length;
+}

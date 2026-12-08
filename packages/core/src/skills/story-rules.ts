@@ -20,10 +20,16 @@ import {
   openBugAbout,
   ownTestTitles,
 } from "../triage/settle.js";
-import { droppedClaims, LOCATOR_CALL } from "../design/claims.js";
+import { droppedClaims, LOCATOR_CALL, sameClaimOnARelative } from "../design/claims.js";
 import { rangeValuesOwed } from "../design/stated-ranges.js";
 import { citationProblems } from "../design/citations.js";
-import { approvedScenarios, scenarioProblems, strayFromApproved } from "../design/scenario.js";
+import {
+  approvedScenarios,
+  expectedValues,
+  scenarioProblems,
+  strayFromApproved,
+  timesIn,
+} from "../design/scenario.js";
 import { applyEdit, editHits } from "../design/edits.js";
 import { exhaustedTests, MAX_REPAIRS_PER_TEST, quarantinedTitles } from "../triage/quarantine.js";
 import { missingImports, projectConfigText } from "../framework/survey.js";
@@ -2082,7 +2088,16 @@ function writeOnExecutePath(
   const replacements = removedLines(after, before).filter(isAssertion);
   const unrepairable = gone.filter((l) => {
     if (isAssertion(l)) {
-      const i = replacements.findIndex((r) => claimOf(r) === claimOf(l) && namesTheSame(l, r));
+      // The same check on the same locator made narrower is a repair too: a locator
+      // that matched six elements (20261208T014225Z-0203cb53, story 217) is
+      // repaired by `.filter(…)` or `.first()` on it, and that was refused here
+      // because the line no longer read the same with its locators set aside.
+      const i = replacements.findIndex(
+        (r) =>
+          namesTheSame(l, r) &&
+          !pickedByItsAnswer(l, r) &&
+          (claimOf(r) === claimOf(l) || sameClaimOnARelative(l, r)),
+      );
       if (i < 0) return true;
       replacements.splice(i, 1);
       return false;
@@ -2100,6 +2115,13 @@ function writeOnExecutePath(
       .join("\n") +
     "\nAn assertion may move to another locator only if it still names the same text, label " +
     "or name: looking for something else is a different assertion, however the element is found." +
+    // 20261208T014225Z-0203cb53 (story 217): told only what it may not do, the
+    // agent that had the right repair in reach (a locator that matched six
+    // elements) changed the check with it, was refused once and stopped.
+    "\nTo repair where an assertion looks, change only the locator inside expect( … ) and keep " +
+    "what follows it, the check and its value, exactly as it is; then the write is a repair. " +
+    "Do not pick the element by the value the check then reads (a hasText or name equal to it): " +
+    "that passes on any page where the text is. Pick it by where it is, or name the one element." +
     "\nA test may be strengthened; it may not be softened. If a test asserts the wrong thing, " +
     "that is a conversation with the product owner and not an edit: leave it red and report it. " +
     "If a test is genuinely missing, say so and stop — writing one is authoring, and authoring " +
@@ -2154,6 +2176,38 @@ function claimOf(line: string): string {
  */
 const NAMED_IN_LOCATOR =
   /\bgetBy(?:Text|Label|Placeholder|AltText|Title)\(\s*(["'`])((?:\\.|(?!\1).)*)\1|\b(?:name|hasText)\s*:\s*(["'`])((?:\\.|(?!\3).)*)\3/g;
+
+/**
+ * The new locator picks the element by the very value the check then reads.
+ *
+ * Run 20261208T121108Z-e14c92bd (story 217): a locator that matched six product
+ * names was repaired to `.filter({ hasText: "Sauce Labs Backpack" })` under
+ * `.toHaveText("Sauce Labs Backpack")`. The check then holds wherever that text
+ * is, and the step it was the proof of ("the product page is open") was true
+ * on the product list as well. Only a value the old line did not already name.
+ */
+const NAMED_BY_PATTERN =
+  /(?:\bgetBy(?:Text|Label|Placeholder|AltText|Title)\(\s*|\b(?:name|hasText)\s*:\s*)\/((?:\\.|[^/\n\\])+)\//g;
+
+function pickedByItsAnswer(line: string, next: string): boolean {
+  const m = /\.(?:not\s*\.\s*)?to[A-Z]\w*\s*\(/.exec(next);
+  if (!m) return false;
+  const flat = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");
+  // The value written as a pattern is the same value: 20261208T134609Z-c952ccff
+  // repaired the same three lines with `hasText: /^Sauce Labs Backpack$/`.
+  const names = (x: string) =>
+    [
+      ...[...x.matchAll(NAMED_IN_LOCATOR)].map((n) => n[2] ?? n[4] ?? ""),
+      ...[...x.matchAll(NAMED_BY_PATTERN)].map((n) => (n[1] ?? "").replace(/\\[a-zA-Z]/g, " ")),
+    ]
+      .map(flat)
+      .filter(Boolean);
+  const had = new Set(names(line));
+  const read = [...next.slice(m.index).matchAll(/(["'`])((?:\\.|(?!\1).)*)\1/g)]
+    .map((q) => flat(q[2] ?? ""))
+    .filter(Boolean);
+  return names(next.slice(0, m.index)).some((n) => !had.has(n) && read.some((v) => v.includes(n)));
+}
 
 /** Whether `next` still names everything `line` named (letters and digits; case and punctuation aside). */
 function namesTheSame(line: string, next: string): boolean {
@@ -2581,6 +2635,17 @@ function claimNotInDesign(
  * Judged per scenario this write adds or changes, and only one that names a
  * single design item whose approved scenario is known. What counts as lost is
  * in `strayFromApproved`: rewording a step is allowed, adding one is allowed.
+ *
+ * The same holds for the test in the spec, for what it expects. Run
+ * 20261208T003707Z-fe4f22b6 (story 217): the approved scenario expected the
+ * button to read "Remove from cart"; the page's reads "Remove"; the test failed
+ * with "element(s) not found" and a locator repair changed the name in
+ * `getByRole("button", { name })` to "Remove". The suite went green and the
+ * difference the test was written to find was never reported. So an edit to a
+ * test that takes out a value its approved Then steps expect is refused: that
+ * value not being on the page is a finding. `weakensAQuarantinedTest` guards a
+ * test triage has quarantined; this one was never quarantined, because a name
+ * that matches nothing looks like a locator.
  */
 function notAsApproved(
   call: { toolName: string; args: Record<string, unknown> },
@@ -2589,11 +2654,13 @@ function notAsApproved(
 ): string | undefined {
   if (call.toolName !== "fs.write_file") return;
   const path = String(call.args["path"] ?? "");
-  if (!/\.feature$/i.test(path)) return;
+  const isSpec = isSpecPath(path);
+  if (!isSpec && !/\.feature$/i.test(path)) return;
   const approved = approvedScenarios(events);
   if (approved.size === 0) return;
   const content = lf(String(call.args["content"] ?? ""));
   const before = lf(lastKnownContent(path, events, workspaceDir) ?? "");
+  if (isSpec) return dropsExpectedValue(before, content, approved);
   const had = new Map(scenarioBlocks(before).map((b) => [b.title, b.body]));
   const background = backgroundSteps(content);
   for (const b of scenarioBlocks(content)) {
@@ -2613,6 +2680,63 @@ function notAsApproved(
       "each check and each quoted value. If the approved scenario is itself wrong, submit the " +
       "design again with the scenario corrected, so that a person approves the change."
     );
+  }
+  return;
+}
+
+/**
+ * The part of a test that does and checks things: its code without comments,
+ * without the reason of a `test.fixme` / `test.skip`, and without its steps'
+ * titles.
+ *
+ * A value is held by a test where the code uses it, not where the text
+ * mentions it. Run 20261208T165746Z-495fb1db (SCRUM-42): the generator left
+ * AC-3 with `test.fixme(true, "… not bound — Given I am viewing the "Sauce Labs
+ * Backpack" product page")`, a `[SKIPPED]` step of the same title and a `// TODO`
+ * quoting it. Implementing that step removed three mentions of "Sauce Labs
+ * Backpack"; the check `getByText("Sauce Labs Backpack")` was kept word for
+ * word; the count went down, the edit was refused five times as taking the
+ * value out, and the run ended with no test run.
+ */
+function checkingCode(test: string): string {
+  return test
+    .split("\n")
+    .filter((l) => !/^\s*\/\//.test(l) && !/^\s*test\.(?:fixme|skip)\(/.test(l))
+    .map((l) => l.replace(/\btest\.step\(\s*(["'`])(?:\\.|(?!\1).)*\1/, "test.step("))
+    .join("\n");
+}
+
+/** A test that, after this write, no longer holds a value its approved Then steps expect. */
+function dropsExpectedValue(
+  before: string,
+  after: string,
+  approved: ReturnType<typeof approvedScenarios>,
+): string | undefined {
+  if (!before) return;
+  const now = testsByTitle(after);
+  for (const [title, was] of testsByTitle(before)) {
+    const is = now.get(title);
+    if (is === undefined || is === was) continue;
+    const ids = [...new Set(designIdsAbove(before, title))];
+    if (ids.length !== 1) continue;
+    const want = approved.get(ids[0] as string);
+    if (!want) continue;
+    for (const value of expectedValues(want)) {
+      // A short value ("1") is in too much code to be told apart from it.
+      if (value.length < 3) continue;
+      const had = timesIn(checkingCode(was), value);
+      if (had === 0 || timesIn(checkingCode(is), value) >= had) continue;
+      const step = want.steps.find((s) => s.includes(`"${value}"`)) ?? "";
+      return (
+        `this edit takes "${value}" out of "${title}", and that is what its approved test case ` +
+        `expects (${ids[0]}: ${step}). If the page does not show "${value}", the test has found ` +
+        "a difference between the application and what was approved: that is a possible defect, " +
+        "not a locator to repair. Leave the expectation as it is and propose a bug that quotes " +
+        "what the page shows instead. You may change HOW the element is found as long as the " +
+        "value stays. If the approved expectation is itself wrong, submit the design again with " +
+        "the scenario corrected, so that a person approves the change."
+      );
+    }
   }
   return;
 }

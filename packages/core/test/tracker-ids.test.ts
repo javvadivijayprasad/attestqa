@@ -87,6 +87,28 @@ describe("shared epic files with Jira stories", () => {
     expect([...storyTestTitles(SPEC, 44)]).toEqual(["Old ADO scenario"]);
   });
 
+  it("names the file for the story itself when no epic is above it (SCRUM-42)", () => {
+    const alone: StoryFacts = {
+      acceptanceCriteria: [],
+      bugs: [],
+      tasks: [],
+      story: { id: "SCRUM-42", title: "Customer looks at one product on its own page" },
+    };
+    expect(epicStem(alone)).toBe("story-scrum-42-customer-looks-at-one-product-on-its-own-page");
+    expect(featurePathFor(alone)).toBe(
+      "features/story-scrum-42-customer-looks-at-one-product-on-its-own-page.feature",
+    );
+    expect(epicStem({ ...alone, story: { id: 217, title: "Product page" } })).toBe(
+      "story-217-product-page",
+    );
+    // An epic, where there is one, still names it.
+    expect(epicStem({ ...alone, epic: { id: "SCRUM-1", title: "Shop" } })).toBe(
+      "epic-scrum-1-shop",
+    );
+    // Nothing read, nothing named.
+    expect(epicStem({ acceptanceCriteria: [], bugs: [], tasks: [] })).toBeUndefined();
+  });
+
   it("names the epic file for a Jira epic in lower case, and an ADO epic as before", () => {
     const jira: StoryFacts = {
       acceptanceCriteria: [],
@@ -202,6 +224,85 @@ describe("gatherJiraStoryContext", () => {
         "jql"
       ],
     ).toBe('project = SHOP AND (issuetype = Bug OR labels = "attestqa-bug") ORDER BY updated DESC');
+  });
+
+  it("reads a bug this runtime filed as that, not as a story", async () => {
+    const filed = (over: Record<string, unknown>) => ({
+      "SHOP-12": {
+        key: "SHOP-12",
+        summary: "Pay fails with a saved card",
+        type: "Bug",
+        status: "To Do",
+        labels: ["agentic-qa"],
+        links: [{ key: "SHOP-7" }],
+        ...over,
+      },
+    });
+    const linked = fakeJira(filed({}));
+    const d = await gatherJiraStoryContext(linked.read, { workItem: "SHOP-12" });
+    expect((d.facts as StoryFacts).ownBug).toEqual({ story: "SHOP-7" });
+    expect(linked.calls).toHaveLength(1);
+    // Filed as a sub-task of its story (agent.bug_as: subtask).
+    const sub = fakeJira(
+      filed({ type: "Sub-task", labels: ["attestqa-bug"], parent: "SHOP-9", links: [] }),
+    );
+    const s = await gatherJiraStoryContext(sub.read, { workItem: "SHOP-12" });
+    expect((s.facts as StoryFacts).ownBug).toEqual({ story: "SHOP-9" });
+    // A bug a person filed is theirs to run on.
+    const theirs = fakeJira(filed({ labels: [] }));
+    const h = await gatherJiraStoryContext(theirs.read, { workItem: "SHOP-12" });
+    expect((h.facts as StoryFacts).ownBug).toBeUndefined();
+  });
+
+  it("knows an open bug filed as a sub-task of the story is about it (20261208T203213Z)", async () => {
+    const base = fakeJira();
+    const story = (await base.read("jira.get_issue", { key: "SHOP-12" })).result as Record<
+      string,
+      unknown
+    >;
+    const withBug = fakeJira({
+      "SHOP-12": {
+        ...story,
+        subtasks: [
+          { key: "SHOP-13", summary: "Store card token", status: "Done" },
+          { key: "SHOP-22", summary: "Pay fails", status: "To Do" },
+        ],
+      },
+    });
+    const d = await gatherJiraStoryContext(withBug.read, { workItem: "SHOP-12" });
+    const filed = (d.facts as StoryFacts).filedBugs ?? [];
+    expect(filed.find((b) => b.id === "SHOP-22")).toMatchObject({ agent: true, linked: true });
+    // A bug of the project that is not under the story is not said to be about it.
+    expect(filed.find((b) => b.id === "SHOP-20")?.linked).toBeUndefined();
+    const plain = await gatherJiraStoryContext(base.read, { workItem: "SHOP-12" });
+    expect(
+      ((plain.facts as StoryFacts).filedBugs ?? []).find((b) => b.id === "SHOP-22")?.linked,
+    ).toBeUndefined();
+  });
+
+  it("reads the QA sub-task this runtime keeps as that, not as a story (20261208T173113Z)", async () => {
+    const qa = (over: Record<string, unknown>) => ({
+      "SCRUM-43": {
+        key: "SCRUM-43",
+        summary:
+          "QA (attestqa): tests for SCRUM-42 — Customer looks at one product on its own page",
+        type: "Subtask",
+        status: "To Do",
+        labels: ["agentic-qa", "attestqa-qa"],
+        parent: "SCRUM-42",
+        ...over,
+      },
+    });
+    const kept = fakeJira(qa({}));
+    const d = await gatherJiraStoryContext(kept.read, { workItem: "SCRUM-43" });
+    expect((d.facts as StoryFacts).ownBug).toEqual({ story: "SCRUM-42", record: "qa" });
+    expect(d.text).toContain("SCRUM-43 is the QA sub-task this runtime keeps for a story");
+    // Nothing more is read: not the parent, not the comments, not the bugs.
+    expect(kept.calls).toHaveLength(1);
+    // Known by its summary where the label was taken off.
+    const bare = fakeJira(qa({ labels: [] }));
+    const b = await gatherJiraStoryContext(bare.read, { workItem: "SCRUM-43" });
+    expect((b.facts as StoryFacts).ownBug).toEqual({ story: "SCRUM-42", record: "qa" });
   });
 
   it("records a hash of the story's wording, like an Azure DevOps story", async () => {

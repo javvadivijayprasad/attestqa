@@ -53,6 +53,8 @@ export interface Role {
   replaces?: boolean;
   /** One line for the ledger and the terminal: why this role, now. */
   because: string;
+  /** The heal role: the failing test it is held for. */
+  test?: string;
 }
 
 /**
@@ -126,6 +128,7 @@ export function roleFor(
       name: "heal",
       tools: [...HEAL_TOOLS, ...HEAL_TOOLS_WHEN_OFFERED.filter((t) => offered?.has(t))],
       instructions: HEAL_INSTRUCTIONS,
+      test: healable.title,
       because: `"${healable.title}" failed on ${
         healable.why === "locator"
           ? "an action that never completed — a locator that matched nothing"
@@ -242,11 +245,20 @@ function healableFailure(
   // telling it to propose a bug it had no tool for.
   const nothingToHeal = successful(calls, "aqa.heal_locator")
     .filter((c) => controlWasAbsent(c.result))
-    .map((c) => ({
-      test: String(c.args["test"] ?? "").trim(),
-      selector: String(asRecord(c.result)?.["failedSelector"] ?? ""),
-    }))
-    .filter((h) => h.selector !== "" && !h.selector.startsWith("("));
+    .map((c) => {
+      const selector = String(asRecord(c.result)?.["failedSelector"] ?? "");
+      // An answer the healer could tie to no selector ("(not named in the
+      // error message)") stands for the test by name, as a denied repair
+      // without a reading does. Dropped, it left the role with nothing to end
+      // it: run 20261208T010042Z-6e5bb0b1 (story 217) had a second failing
+      // test whose locator matched six elements, the healer said it had no
+      // control to offer, the run stayed in this role, and the defect the
+      // first test had found was never proposed.
+      return {
+        test: String(c.args["test"] ?? "").trim(),
+        selector: selector.startsWith("(") ? "" : selector,
+      };
+    });
 
   // Repairs a reviewer denied (`agent.approve_repairs`). The same ending as
   // the healer's own "not there": the failure stands and goes back to the
@@ -255,6 +267,21 @@ function healableFailure(
   // stands while the test still waits on that selector; one without stands for
   // the test by name.
   const denied = deniedRepairs(events, (before) => healableFailure(before, storyId)?.title);
+
+  // Tests the healer was held for and ended its turn on with nothing to
+  // propose (the loop records it). Its tools are a page reader and an editor
+  // for one locator; a reply with neither is the healer saying the failure is
+  // not that kind. Run 20261208T011241Z-2add5708 (story 217): the role moved
+  // on to a second failing test, the model answered "no further locator
+  // healing is appropriate", and that reply was taken as the run's last word:
+  // the verifier's one retry went on it, and the test that was the default
+  // role's to correct was never looked at again.
+  const stoodDown = new Set<string>();
+  for (const e of events) {
+    if (e.kind !== "agent") continue;
+    const t = asRecord(e.payload as unknown)?.["stoodDown"];
+    if (typeof t === "string" && t) stoodDown.add(t.trim());
+  }
 
   for (const raw of asArray(asRecord(last.result)?.["failures"])) {
     const f = asRecord(raw);
@@ -267,8 +294,13 @@ function healableFailure(
       )
     )
       continue;
-    if (nothingToHeal.some((h) => h.test === title.trim() && message.includes(h.selector)))
+    if (
+      nothingToHeal.some(
+        (h) => h.test === title.trim() && (h.selector === "" || message.includes(h.selector)),
+      )
+    )
       continue;
+    if (stoodDown.has(title.trim())) continue;
     if (otherStory?.has(title)) continue;
     // The same, for a run that read neither file (an unchanged story, executed
     // straight away): the route's own list of the story's tests is what says

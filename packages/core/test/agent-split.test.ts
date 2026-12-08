@@ -667,6 +667,15 @@ const corpus = readdirSync(LEDGERS)
  * is the one `triage/quarantine.ts` cites for spending its budget on the same
  * tests. A locator that moves in a quarantined test is still repaired under
  * the split: that is the heal agent's, and it comes before any of these four.
+ *
+ * 20261208T165746Z (SCRUM-42) has one of another kind, and it is a gap in the
+ * split, not in the run: `notAsApproved` refused a scenario that had lost an
+ * approved value and said "submit the design again with the scenario
+ * corrected, so that a person approves the change". The agent did (#81), a
+ * person approved it, and the scenario was then written. The split gives the
+ * design tool to `author` only, so with the split on the implementer could not
+ * have done what the rule asked. Open: either the implementer may resubmit a
+ * design after that refusal, or the stage goes back to `author`.
  */
 const WENT_THROUGH: Record<string, string[]> = {
   "20261018T223256Z-7a4b86d7": [
@@ -675,6 +684,7 @@ const WENT_THROUGH: Record<string, string[]> = {
     "#207 defect: fs.replace_in_file",
     "#215 defect: fs.replace_in_file",
   ],
+  "20261208T165746Z-495fb1db": ["#81 implement: aqa.test_design"],
 };
 
 describe("the real runs kept with the tests, replayed against the split", () => {

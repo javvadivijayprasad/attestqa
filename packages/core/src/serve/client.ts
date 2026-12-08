@@ -78,6 +78,8 @@ export const CLIENT_SCRIPT = String.raw`
   function status(s) {
     var word = String(s || "");
     var cls = word.toLowerCase().replace(/[^a-z]/g, "");
+    // The ledger's word for "a person has to look" reads like a breakdown.
+    if (cls === "blocked") return h("span", { class: "status waiting", text: "needs a person" });
     return h("span", { class: "status " + cls, text: word });
   }
   function message(text, kind) {
@@ -369,6 +371,11 @@ export const CLIENT_SCRIPT = String.raw`
             aboutStory(s);
             add(found, [
               h("p", null, h("b", { text: s.id + " · " + s.title }), "  ", s.state ? h("span", { class: "status", text: s.state }) : null, "  ", h("span", { class: "muted", text: [s.type, s.tracker].filter(Boolean).join(" · ") })),
+              /^QA \(attestqa\): tests for/.test(String(s.title || ""))
+                ? message("This is the QA sub-task attestqa keeps for a story: it holds that story's test cases and results. Start the run on the story it sits under, not on this.", "bad")
+                : /bug/i.test(String(s.type || ""))
+                ? message("This is a bug, not a story. A run writes tests from what a story requires. If attestqa filed this bug, start the run on the story it was filed for.", "bad")
+                : null,
               s.criteria
                 ? [h("p", { class: "label", text: "Acceptance criteria" }), h("pre", { class: "prose", text: s.criteria })]
                 : h("p", { class: "muted", text: "The tracker holds no acceptance criteria for this story in the field attestqa reads. A run will say so too." }),
@@ -1058,9 +1065,30 @@ export const CLIENT_SCRIPT = String.raw`
 
   function run(id) {
     var lastCount = 0;
+    var waited = false;
     function poll() {
-      return Promise.all([api("GET", "runs/" + encodeURIComponent(id)), refreshState()]).then(function (got) {
+      // A run has its id a few seconds before it has written anything: while this page's own
+      // launch of it is still going, "no such run" means "not yet".
+      var view = api("GET", "runs/" + encodeURIComponent(id)).then(null, function (e) {
+        return { notYet: e };
+      });
+      return Promise.all([view, refreshState()]).then(function (got) {
         var v = got[0];
+        if (v.notYet) {
+          var starting = null;
+          for (var s = 0; s < state.launches.length; s++) if (state.launches[s].runId === id) starting = state.launches[s];
+          if (!starting || starting.state !== "running") throw v.notYet;
+          waited = true;
+          section("starting", 1, function () {
+            return [h("h1", { text: "Starting the run" }), h("p", { class: "muted", text: "Connecting to the tracker and the tools…" })];
+          });
+          later(poll, 1000);
+          return;
+        }
+        if (waited)
+          section("starting", null, function () {
+            return null;
+          });
         section("head", [v.request, v.status, v.project || null], function () {
           var where = "";
           if (v.project && v.project.commit)
@@ -1234,7 +1262,7 @@ export const CLIENT_SCRIPT = String.raw`
               h(
                 "td",
                 null,
-                it.result ? h("a", { href: "#/run/" + it.result.runId, text: it.result.status }) : ""
+                it.result ? h("a", { href: "#/run/" + it.result.runId, text: it.result.status === "blocked" ? "needs a person" : it.result.status }) : ""
               ),
               h("td", null, status(it.state))
             )

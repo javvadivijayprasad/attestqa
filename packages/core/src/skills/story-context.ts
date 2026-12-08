@@ -104,6 +104,20 @@ export async function gatherStoryContext(
       sf["System.Title"],
     )}`,
   );
+  // A bug this runtime filed is not a story to design from. Nothing more is
+  // read: the route stops the run before the model has a turn.
+  if (
+    /^bug$/i.test(str(sf["System.WorkItemType"])) &&
+    isAgentBug(str(sf["System.Tags"]), clean(sf["Microsoft.VSTS.TCM.ReproSteps"], REPRO_CHARS))
+  ) {
+    const parent = relations(s).parent;
+    facts.ownBug = parent === undefined ? {} : { story: parent };
+    out.push(
+      `AB#${id} is a bug this runtime filed in an earlier run, not a story` +
+        (parent === undefined ? "." : `; it was filed under #${parent}.`),
+    );
+    return { toolName: "aqa.story_context", text: out.join("\n"), summary, facts };
+  }
   const ac = clean(sf["Microsoft.VSTS.Common.AcceptanceCriteria"], 4000);
   if (ac) out.push("Acceptance criteria:", indent(ac));
   else
@@ -363,12 +377,16 @@ export async function gatherStoryContext(
     // Every bug, provenance recorded, for the rules only — never for the prompt.
     // `duplicateBug` needs to know what this runtime already filed; the model
     // must not, or it reads its own guesses back as requirements.
+    // The story's own child links say which of the project's bugs are about it, as
+    // a Jira story's links do. A bug this runtime files is made a child of its story.
+    const childOfStory = new Set(rel.children.map((n) => String(n)));
     facts.filedBugs = bugs.map((x) => ({
       id: Number(x.id),
       state: x.state,
       title: x.title,
       agent: isAgentBug(x.tags, x.repro),
       ...(x.text ? { text: x.text } : {}),
+      ...(childOfStory.has(String(x.id)) ? { linked: true } : {}),
     }));
     summary["openBugsExcluded"] = bugs.length - humanBugs.length;
     out.push(
@@ -401,7 +419,7 @@ export async function gatherStoryContext(
   if (feature && facts.framework?.exists !== false) {
     out.push(
       "",
-      `THIS EPIC'S TESTS LIVE IN ONE FILE: ${feature} (and the spec bdd2pw generates`,
+      `${facts.epic ? "THIS EPIC'S TESTS LIVE IN ONE FILE" : "THIS STORY HAS NO EPIC ABOVE IT, SO ITS TESTS LIVE IN ONE FILE OF THEIR OWN"}: ${feature} (and the spec bdd2pw generates`,
       `from it, ${specPathFor(facts)}). Tests follow the application, not the backlog:`,
       "login, logout and everything else on these pages belong together, where a tester",
       "can find them. Add YOUR story's scenarios to that file, each tagged",
