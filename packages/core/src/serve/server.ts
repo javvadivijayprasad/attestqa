@@ -18,20 +18,26 @@
  *  - the page runs one script, named by a nonce, and loads nothing from
  *    anywhere.
  *
- * Credentials are never read here: a started run reads `.env` itself, as it
- * does from the terminal.
+ * Credentials are never shown here: a started run reads `.env` itself, as it
+ * does from the terminal. The set-up screen writes what a person types into
+ * `.env` and can test a connection with it (src/setup/web.ts); no response of
+ * this server carries a value read from that file.
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { join, resolve } from "node:path";
 import { TEST_TYPES } from "../design/test-design.js";
 import { renderEvalHtml } from "../report/eval-html.js";
 import type { EvalResult } from "../report/eval.js";
 import {
+  approvalsBoard,
   coverageView,
   decide,
+  KIND_MEANINGS,
   evalView,
   isSafeId,
   KINDS_LATER,
@@ -43,9 +49,21 @@ import {
   settingsChange,
   settingsSave,
   settingsView,
+  usualRun,
   type ServeContext,
 } from "./api.js";
+import { storyPreview, type JsonFetcher } from "./story.js";
+import { startEvidence } from "./evidence.js";
+import { documentsBuild, documentsPaths, documentsSearch, documentsView } from "./documents.js";
 import { renderPage } from "./page.js";
+import {
+  readValues,
+  saveSetup,
+  SetupError,
+  setupState,
+  testConnection,
+  type Fetcher,
+} from "../setup/web.js";
 
 /** Servers a run can be given on top of its default set, by name. */
 export const EXTRA_SERVERS = ["docs", "memory", "synthdata", "tcg"] as const;
@@ -84,6 +102,10 @@ export interface ServeOptions {
   /** How to start a node process running this CLI: `[execPath, ...args before "run"]`. */
   cli?: { command: string; args: string[] };
   spawner?: Spawner;
+  /** What the set-up screen's connection tests call; the tests put a stub here. */
+  fetcher?: Fetcher;
+  /** What the story preview calls; the tests put a stub here. */
+  storyFetcher?: JsonFetcher;
   token?: string;
   now?: () => Date;
 }
@@ -93,6 +115,8 @@ export interface Serving {
   port: number;
   token: string;
   server: Server;
+  /** The second local address, which serves a run's Playwright report and nothing else. */
+  evidencePort: number;
   launches: () => Launch[];
   close: () => Promise<void>;
 }
@@ -161,6 +185,12 @@ export function runArgs(
     "file",
   ];
   if (opts.envFile) args.push("--env", opts.envFile);
+  else {
+    // A run reads `.env` from where it was started. When the page serves a
+    // project in another folder, that is not where the set-up screen wrote it.
+    const own = join(opts.ctx.workspace, ".env");
+    if (resolve(".env") !== resolve(own) && existsSync(own)) args.push("--env", own);
+  }
   const timeout = w["approvalTimeoutSeconds"];
   if (timeout !== undefined) {
     if (
@@ -296,6 +326,7 @@ export async function startServer(opts: ServeOptions): Promise<Serving> {
     const post = method === "POST";
     if (get && a === "state" && !b) {
       const runs = listRuns(ctx);
+      const board = approvalsBoard(ctx, 0);
       return {
         body: {
           version: opts.version,
@@ -304,19 +335,51 @@ export async function startServer(opts: ServeOptions): Promise<Serving> {
           ledgerRoot: ctx.ledgerRoot,
           runs: runs.length,
           running: runs.filter((r) => r.status === "running").length,
-          pending: pendingApprovals(ctx).length,
+          pending: board.waiting.length,
+          waiting: board.waiting,
+          kindMeanings: KIND_MEANINGS,
           launches: launches(),
           kinds: [...TEST_TYPES],
           kindsLater: KINDS_LATER,
           extraServers: [...EXTRA_SERVERS],
+          setupNeeded: !existsSync(ctx.configFile),
         },
       };
+    }
+    if (a === "setup") {
+      try {
+        if (get && !b) return { body: setupState(ctx.workspace, ctx.configFile) };
+        if (post && b === "test" && !c) {
+          const body = (await bodyOf(req)) as Record<string, unknown> | null;
+          return {
+            body: await testConnection(
+              body?.["part"],
+              readValues(body?.["values"]),
+              ctx.workspace,
+              opts.fetcher,
+            ),
+          };
+        }
+        if (post && b === "save" && !c) {
+          const body = (await bodyOf(req)) as Record<string, unknown> | null;
+          return {
+            body: saveSetup(ctx.workspace, ctx.configFile, readValues(body?.["values"]), {
+              replaceConfig: body?.["replaceConfig"] === true,
+              now,
+            }),
+          };
+        }
+      } catch (e) {
+        if (e instanceof SetupError) throw new HttpError(400, e.message);
+        throw e;
+      }
     }
     if (get && a === "runs" && !b) return { body: { runs: listRuns(ctx) } };
     if (get && a === "runs" && b && !c) {
       const view = runView(ctx, b);
       if (!view) throw new HttpError(404, "no such run");
-      return { body: view };
+      const report = evidence.report(b);
+      return { body: report ? { ...view, report } : view };
     }
     if (get && a === "runs" && b && c === "events" && d) {
       const e = runEvent(ctx, b, Number(d));
@@ -329,7 +392,35 @@ export async function startServer(opts: ServeOptions): Promise<Serving> {
       if (!r.ok) throw new HttpError(409, r.message);
       return { body: r.record };
     }
-    if (get && a === "approvals" && !b) return { body: { approvals: pendingApprovals(ctx) } };
+    if (get && a === "approvals" && !b)
+      return { body: { approvals: pendingApprovals(ctx), ...approvalsBoard(ctx) } };
+    if (get && a === "usual" && !b) return { body: usualRun(ctx) };
+    if (get && a === "story" && b && !c) {
+      const cfg = await settingsView(ctx);
+      if (!("scope" in cfg)) throw new HttpError(409, `the config cannot be read: ${cfg.problem}`);
+      const found = await storyPreview(ctx.workspace, cfg.scope.work_items, b, opts.storyFetcher);
+      if (!found.ok) throw new HttpError(404, found.message);
+      return { body: found.story };
+    }
+    if (get && a === "documents" && !b) return { body: await documentsView(ctx) };
+    if (post && a === "documents" && b && !c) {
+      const body = (await bodyOf(req)) as Record<string, unknown> | null;
+      const r =
+        b === "paths"
+          ? await documentsPaths(ctx, body?.["paths"])
+          : b === "build"
+            ? await documentsBuild(ctx, opts.version, now)
+            : b === "search"
+              ? documentsSearch(
+                  ctx,
+                  body?.["query"],
+                  typeof body?.["limit"] === "number" ? body["limit"] : undefined,
+                )
+              : undefined;
+      if (!r) throw new HttpError(404, "not found");
+      if (!r.ok) throw new HttpError(409, r.message);
+      return { body: r };
+    }
     if (get && a === "coverage" && !b) return { body: { stories: coverageView(ctx) } };
     if (get && a === "memory" && !b) return { body: memoryView(ctx) };
     if (get && a === "eval" && !b) {
@@ -356,6 +447,8 @@ export async function startServer(opts: ServeOptions): Promise<Serving> {
     }
     throw new HttpError(404, "not found");
   }
+
+  const evidence = await startEvidence(ctx.ledgerRoot);
 
   const server = createServer((req, res) => {
     void (async () => {
@@ -452,11 +545,13 @@ export async function startServer(opts: ServeOptions): Promise<Serving> {
     port,
     token,
     server,
+    evidencePort: evidence.port,
     launches,
     close: () =>
       new Promise((ok) => {
         // Runs this page started end with it: nobody would be left to answer them.
         for (const c of children.values()) if (c.launch.state === "running") stop(c.child);
+        void evidence.close();
         server.close(() => ok());
         server.closeAllConnections?.();
       }),

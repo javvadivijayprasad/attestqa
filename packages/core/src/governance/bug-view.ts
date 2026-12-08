@@ -28,6 +28,15 @@ export interface CallLike {
 }
 
 export const ADO_BUG_TOOL = "ado.wit_work_item_write";
+/**
+ * The label on a bug that was filed in Jira as a sub-task of its story. Such a
+ * bug is not of type Bug, so the label is how a later run finds it again.
+ */
+export const JIRA_SUBTASK_BUG_LABEL = "attestqa-bug";
+/** The bugs of a Jira project: issues of type Bug, and sub-tasks filed as bugs. */
+export const jiraBugsJql = (projectKey: string): string =>
+  `project = ${projectKey} AND (issuetype = Bug OR labels = "${JIRA_SUBTASK_BUG_LABEL}") ` +
+  "ORDER BY updated DESC";
 export const JIRA_BUG_TOOL = "jira.create_bug";
 
 /** A proposal to create a Bug, in either tracker. */

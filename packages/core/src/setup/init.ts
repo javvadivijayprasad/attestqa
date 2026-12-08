@@ -44,13 +44,16 @@ export interface InitOptions {
  * attestqa extension (VS Code's Language Model API); a terminal process has no
  * supported access to it.
  */
-export type ModelRoute = "anthropic" | "claude-gateway" | "azure-openai" | "gateway" | "copilot";
+export type ModelRoute =
+  "anthropic" | "claude-gateway" | "azure-openai" | "gateway" | "copilot" | "openai";
+// "openai" was added last (3.1.0) so the numbers of the others stay as they were.
 export const MODEL_ROUTES: readonly ModelRoute[] = [
   "anthropic",
   "claude-gateway",
   "azure-openai",
   "gateway",
   "copilot",
+  "openai",
 ];
 
 export function modelRoute(raw: string): ModelRoute {
@@ -61,10 +64,11 @@ export function modelRoute(raw: string): ModelRoute {
     "3": "azure-openai",
     "4": "gateway",
     "5": "copilot",
+    "6": "openai",
   };
   const r = byNumber[s] ?? (MODEL_ROUTES as readonly string[]).find((m) => m === s);
   if (!r)
-    throw new Error(`"${raw}" is not a model route — one of ${MODEL_ROUTES.join(", ")} (or 1-5).`);
+    throw new Error(`"${raw}" is not a model route — one of ${MODEL_ROUTES.join(", ")} (or 1-6).`);
   return r as ModelRoute;
 }
 
@@ -72,7 +76,15 @@ function modelBlock(o: Pick<InitOptions, "model" | "modelEndpoint" | "modelName"
   const route = o.model ?? "anthropic";
   if (route === "anthropic")
     return `  # Claude with an Anthropic API key (ANTHROPIC_API_KEY in .env).
-  model: claude-sonnet-4-6`;
+  model: ${o.modelName?.trim() || "claude-sonnet-4-6"}`;
+  if (route === "openai") {
+    if (!o.modelName?.trim())
+      throw new Error("OpenAI needs the model's name (--model-name), e.g. gpt-5.5");
+    return `  # OpenAI with an API key (OPENAI_API_KEY in .env).
+  model:
+    provider: openai
+    name: ${o.modelName.trim()}`;
+  }
   if (route === "copilot")
     return `  # GitHub Copilot, through the attestqa VS Code extension: run stories from VS Code
   # (attestqa: Run story…). The extension asks once for your consent to use Copilot and
@@ -145,7 +157,10 @@ export function normaliseUrl(raw: string): string {
 }
 
 export function renderConfig(
-  o: Pick<InitOptions, "tracker" | "scope" | "url" | "model" | "modelEndpoint" | "modelName">,
+  o: Pick<InitOptions, "tracker" | "scope" | "url" | "model" | "modelEndpoint" | "modelName"> & {
+    /** The token budget of one run; 1,500,000 when not given. */
+    tokens?: number;
+  },
 ): string {
   const work = scopeEntry(o.tracker, o.scope);
   const url = normaliseUrl(o.url);
@@ -158,12 +173,17 @@ ${modelBlock(o)}
   prompt_version: aqa-prompt-v0.1.0
   budgets:
     steps: 150
-    tokens: 1500000
+    tokens: ${o.tokens ?? 1500000}
   # The kinds of test every design must cover, or exclude with a reason.
   # accessibility needs @axe-core/playwright in this project.
   test_types: ["functional", "security", "accessibility", "confirmation"]
   # Ask before the first run of the suite in each run (re-runs after a repair go ahead).
   approve_execution: true
+  # Ask before a failing test's locator is changed, showing the old and the new
+  # (off | on-disagreement | always).
+  approve_repairs: always
+  # The test cases you approve are shown as Given / When / Then.
+  design_scenarios: true
   scope:
     # The stories the agent may read and work on. A story outside this list is
     # refused before anything is spent.${
@@ -196,6 +216,7 @@ const MODEL_VARS: Record<ModelRoute, string[]> = {
   "azure-openai": ["AZURE_OPENAI_API_KEY"],
   gateway: ["AQA_GATEWAY_API_KEY"],
   copilot: [],
+  openai: ["OPENAI_API_KEY"],
 };
 
 export function envNames(tracker: Tracker, model: ModelRoute = "anthropic"): string[] {
@@ -225,6 +246,8 @@ function modelEnv(model: ModelRoute, endpoint?: string): string {
       return "# The model: Azure OpenAI\nAZURE_OPENAI_API_KEY=";
     case "gateway":
       return "# The model: your company's OpenAI-compatible gateway (leave empty if it takes no key)\nAQA_GATEWAY_API_KEY=";
+    case "openai":
+      return "# The model: OpenAI with an API key\nOPENAI_API_KEY=";
     case "copilot":
       return "# The model: GitHub Copilot — nothing to set here; the attestqa VS Code extension\n# supplies the connection when you run a story from VS Code.";
   }

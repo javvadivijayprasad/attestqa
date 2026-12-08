@@ -1,6 +1,7 @@
 import type { PreflightDigest, PreflightRead } from "../types.js";
 import { asArray, asRecord } from "../verify/evidence.js";
-import { QA_SUMMARY_PREFIX } from "../report/qa-record.js";
+import { JIRA_SUBTASK_BUG_LABEL, jiraBugsJql } from "../governance/bug-view.js";
+import { QA_LABEL, QA_SUMMARY_PREFIX } from "../report/qa-record.js";
 import { featurePathFor, specPathFor, type StoryFacts } from "../design/test-design.js";
 import { storyTextHash } from "../design/fingerprint.js";
 import { KNOWN_BROKEN_STATE, normId, type TrackerId } from "../design/ids.js";
@@ -112,6 +113,31 @@ export async function gatherJiraStoryContext(
   summary["storyRead"] = 1;
   facts.story = { id, title: str(s["summary"]) };
   out.push(`STORY ${id} [${str(s["type"])}, ${str(s["status"])}] ${str(s["summary"])}`);
+  const labels = asArray(s["labels"]).map(String);
+  // Nor is the QA sub-task this runtime keeps under a story: its text is the
+  // story's test cases, and Jira lets nothing be filed under a sub-task.
+  if (labels.includes(QA_LABEL) || str(s["summary"]).startsWith(QA_SUMMARY_PREFIX)) {
+    const parent = normId(s["parent"]);
+    facts.ownBug = { ...(parent === undefined ? {} : { story: parent }), record: "qa" };
+    out.push(
+      `${id} is the QA sub-task this runtime keeps for a story, not a story` +
+        (parent === undefined ? "." : `; it belongs to ${String(parent)}.`),
+    );
+    return { toolName: "aqa.story_context", text: out.join("\n"), summary, facts };
+  }
+  // A bug this runtime filed is not a story to design from (story-context.ts).
+  if (
+    labels.includes(JIRA_SUBTASK_BUG_LABEL) ||
+    (/bug/i.test(str(s["type"])) && isAgentBug(labels.join(";"), str(s["summary"])))
+  ) {
+    const parent = normId(s["parent"]) ?? normId(asRecord(asArray(s["links"])[0])?.["key"]);
+    facts.ownBug = parent === undefined ? {} : { story: parent };
+    out.push(
+      `${id} is a bug this runtime filed in an earlier run, not a story` +
+        (parent === undefined ? "." : `; it was filed for ${String(parent)}.`),
+    );
+    return { toolName: "aqa.story_context", text: out.join("\n"), summary, facts };
+  }
   const ac = clean(s["acceptanceCriteria"], 4000);
   if (ac) out.push("Acceptance criteria:", indent(ac));
   else
@@ -239,7 +265,7 @@ export async function gatherJiraStoryContext(
 
   // ---- open bugs ------------------------------------------------------------
   const q = await read("jira.search", {
-    jql: `project = ${projectKey} AND issuetype = Bug ORDER BY updated DESC`,
+    jql: jiraBugsJql(projectKey),
     maxResults: MAX_BUGS,
   });
   if (!q.ok) {
@@ -265,9 +291,13 @@ export async function gatherJiraStoryContext(
     summary["openBugsRead"] = humanBugs.length;
     summary["openBugsExcluded"] = open.length - humanBugs.length;
     facts.bugs = humanBugs.map((x) => ({ id: x.id, state: x.state, title: x.title }));
-    // The story's own links say which of the project's bugs are about it.
+    // The story's own links say which of the project's bugs are about it, and so
+    // do its sub-tasks: with `agent.bug_as: subtask` a bug is filed under its
+    // story and has no link. Run 20261208T203213Z-923fee67: SCRUM-44, the open
+    // sub-task bug for AC-2, was not counted, and the run ended on
+    // `suite-not-green` for the one failure that bug covers.
     const linkedToStory = new Set(
-      asArray(s["links"])
+      [...asArray(s["links"]), ...asArray(s["subtasks"])]
         .map((l) => str(asRecord(l)?.["key"]))
         .filter(Boolean),
     );
@@ -306,7 +336,7 @@ export async function gatherJiraStoryContext(
   if (feature && facts.framework?.exists !== false) {
     out.push(
       "",
-      `THIS EPIC'S TESTS LIVE IN ONE FILE: ${feature} (and the spec bdd2pw generates`,
+      `${facts.epic ? "THIS EPIC'S TESTS LIVE IN ONE FILE" : "THIS STORY HAS NO EPIC ABOVE IT, SO ITS TESTS LIVE IN ONE FILE OF THEIR OWN"}: ${feature} (and the spec bdd2pw generates`,
       `from it, ${specPathFor(facts)}). Tests follow the application, not the backlog:`,
       "everything on these pages belongs together, where a tester can find it. Add YOUR",
       `story's scenarios to that file, each tagged @story:${id} alongside @ac:<n>,`,

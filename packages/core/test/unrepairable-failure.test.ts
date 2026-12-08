@@ -70,6 +70,14 @@ const healed = (title: string, result: Record<string, unknown>) => ({
   args: { test: title },
   result: { test: title, ...result },
 });
+// Run 20261208T010042Z-6e5bb0b1 (story 217): a locator that matched six elements.
+const SIX = {
+  title: "AC-3 Back to products returns the customer to the product list",
+  message:
+    "Error: expect(locator).toHaveText(expected) failed\n\nLocator: locator('[data-test=\"inventory-item-name\"]')\n" +
+    'Expected: "Sauce Labs Backpack"\nError: strict mode violation: ' +
+    "locator('[data-test=\"inventory-item-name\"]') resolved to 6 elements:\n    1) <div …",
+};
 const SELECTOR = "getByText('75').first()";
 const ABSENT = {
   failedSelector: SELECTOR,
@@ -184,5 +192,25 @@ describe.skipIf(!existsSync(RUN3))("run 20261114T151820Z, replayed", () => {
     const firstVerify = events.find((e) => e.kind === "verify");
     const upTo = events.filter((e) => e.eventId < (firstVerify?.eventId ?? 0));
     expect(roleFor(upTo, "TOOL-34").name).toBe("default");
+  });
+});
+
+describe("an answer the healer could tie to no selector", () => {
+  const UNNAMED = {
+    failedSelector: "(not named in the error message)",
+    candidates: [],
+    controlOnPage: false,
+    verdict: "NOT A MISSING CONTROL. The locator matched 6 elements",
+  };
+
+  it("ends the heal role for that test by name", () => {
+    expect(roleFor(ledgerOf([run([SIX])])).name).toBe("heal");
+    expect(roleFor(ledgerOf([run([SIX]), healed(SIX.title, UNNAMED)])).name).toBe("default");
+  });
+
+  it("and the role is still held for another test that has not been looked at", () => {
+    const role = roleFor(ledgerOf([run([SIX, MENU]), healed(SIX.title, UNNAMED)]));
+    expect(role.name).toBe("heal");
+    expect(role.because).toContain(MENU.title);
   });
 });

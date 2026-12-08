@@ -180,6 +180,20 @@ export interface StoryFacts {
   tasks: TrackerId[];
   /** The story itself: tests this run adds are tagged with its id. */
   story?: { id: TrackerId; title: string };
+  /**
+   * The item the run was started on is not a story: it is a bug this runtime
+   * filed in an earlier run. `story` is the story it was filed under, when the
+   * tracker says. A bug's text is what the application does wrong; designed
+   * from, that becomes the expected result (20261208T020856Z-09660dbf).
+   *
+   * `record: "qa"`: it is the QA sub-task this runtime keeps under a Jira story
+   * (the test cases and each run's results), which is no more a story than a
+   * bug is. Run 20261208T173113Z-c7197592 was started on SCRUM-43, the QA
+   * sub-task of SCRUM-42: it designed "Story ..." tests from the parent's
+   * text beside the parent's own, and Jira refused both the bug and the record
+   * because a sub-task cannot have sub-tasks.
+   */
+  ownBug?: { story?: TrackerId; record?: "qa" };
   /** The epic the story sits under — which is what the spec file is named for. */
   epic?: { id: TrackerId; title: string };
   /** Stage 0: the framework already in the repository, whose layout the run conforms to. */
@@ -198,7 +212,12 @@ export interface StoryFacts {
  * each.
  */
 export function epicStem(facts: StoryFacts): string | undefined {
-  const e = facts.epic;
+  // A story with no epic above it keeps its tests in a file of its own, named
+  // for the story. With no name at all the route could not see the files an
+  // earlier run had written, and every run on such a story wrote its tests
+  // again (SCRUM-42, runs 20261208T165746Z-495fb1db and 20261208T192203Z-f84e7e3c).
+  const e = facts.epic ?? facts.story;
+  const kind = facts.epic ? "epic" : "story";
   const id = e ? normId(e.id) : undefined;
   if (!e || id === undefined) return undefined;
   const slug = e.title
@@ -207,7 +226,7 @@ export function epicStem(facts: StoryFacts): string | undefined {
     .replace(/^-|-$/g, "")
     .slice(0, 48)
     .replace(/-$/, "");
-  return `epic-${typeof id === "string" ? id.toLowerCase() : id}${slug ? `-${slug}` : ""}`;
+  return `${kind}-${typeof id === "string" ? id.toLowerCase() : id}${slug ? `-${slug}` : ""}`;
 }
 
 /** The one feature file this epic\'s scenarios live in. */
@@ -697,6 +716,16 @@ export function factsFrom(raw: unknown): StoryFacts | undefined {
     }),
     tasks: asArray(f["tasks"]).map(idOf),
     ...(asRecord(f["story"]) ? { story: asStub(f["story"]) } : {}),
+    ...(asRecord(f["ownBug"])
+      ? {
+          ownBug: {
+            ...(asRecord(f["ownBug"])?.["story"] === undefined
+              ? {}
+              : { story: idOf(asRecord(f["ownBug"])?.["story"]) }),
+            ...(asRecord(f["ownBug"])?.["record"] === "qa" ? { record: "qa" as const } : {}),
+          },
+        }
+      : {}),
     ...(asRecord(f["epic"]) ? { epic: asStub(f["epic"]) } : {}),
     ...(asRecord(f["framework"]) ? { framework: f["framework"] as FrameworkProfile } : {}),
   };

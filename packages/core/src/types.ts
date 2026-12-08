@@ -344,6 +344,11 @@ export interface AgentPayload {
   because: string;
   /** The tools this role may see; empty means the skill's own list. */
   tools: string[];
+  /**
+   * Set when the heal role ended its turn with no change to propose: the test
+   * it was held for. That test is not the healer's again in this run.
+   */
+  stoodDown?: string;
 }
 
 /** Who decided, and why: a ruling a later run may cite but never author. */
@@ -579,6 +584,19 @@ export interface AgentConfig {
    * candidates, or no reading stands behind it. `always`: every such edit.
    */
   approve_repairs?: "off" | "on-disagreement" | "always";
+  /**
+   * How a bug is tied to its story in Jira (3.1.0). `linked` (the default, as
+   * before): an issue of type Bug with a "Relates" link to the story.
+   * `subtask`: a sub-task of the story, so it is listed under it. Azure DevOps
+   * is not affected: a bug there is always created as a child of the story.
+   */
+  bug_as?: "linked" | "subtask";
+  /**
+   * Each item of the test design carries its scenario as Given / When / Then,
+   * and the person approving the design reads the test cases in that form
+   * (3.1.0). Off (the default): the design tool is exactly as before.
+   */
+  design_scenarios?: boolean;
   /**
    * The project's own documents the agent may search (ADR-008): folders or
    * files, relative to the workspace. Absent: no search, and a config without

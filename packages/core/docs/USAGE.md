@@ -50,7 +50,11 @@ installed; it does not bundle its own copy. See [section 9](#9-in-vs-code).
 
 Do this once per application under test. Five steps.
 
-**The quick way:** in the Playwright project folder, run
+**In a web page (3.1.0):** in the project folder, run `aqa serve`. With no config in the folder yet
+the page opens on **Set up**: the tracker, the model, the application and its test account, each
+with a button that tests the connection, then one button that writes the files. See section 8.
+
+**In the terminal:** in the Playwright project folder, run
 
 ```
 aqa init
@@ -135,6 +139,8 @@ Most companies do not hand out personal Anthropic keys. Use the route your compa
   Claude Code). The run's first line shows the gateway address and which variable the credential
   came from — never the credential.
 - **An Anthropic API key:** `ANTHROPIC_API_KEY`.
+- **An OpenAI API key:** `provider: openai` with the model's name in the config
+  (`aqa init --model openai --model-name <name>` writes it), and `OPENAI_API_KEY` in `.env`.
 - **Azure OpenAI** or **another OpenAI-compatible gateway:** a `provider` block in the config, with
   the endpoint and model or deployment name (`aqa init` writes it), and the key in `.env`
   (`AZURE_OPENAI_API_KEY`, `AQA_GATEWAY_API_KEY`).
@@ -278,6 +284,17 @@ agent:
   `accessibility` needs `@axe-core/playwright` in the Playwright project. `confirmation` means
   re-testing a known bug.
 
+Three more keys, all optional (3.1.0):
+
+```yaml
+agent:
+  approve_repairs: always # ask before a failing test's locator is changed (off | on-disagreement | always)
+  design_scenarios: true # the test cases you approve are shown as Given / When / Then
+  bug_as: subtask # Jira only: a bug is a sub-task of its story (default: linked, a Bug with a link)
+```
+
+A config without them behaves as it did. `aqa init` and the set-up screen write the first two.
+
 No secrets go in this file: it is meant to be committed. A header that looks like a credential
 (`Authorization`, `api-key`, `token`…) is refused when the config loads.
 
@@ -412,9 +429,22 @@ approval. With Jira that gives three decisions per story, in order: the test des
 posts the test cases to the QA sub-task), the execution, and any bug — bugs are put to you only
 after execution has finished, for tests still failing in the final run.
 
+From 3.1.0 this is also where you check the scenarios and the script. In the web page (§8)
+the question shows every test as it is written at that moment: its scenario (Given / When /
+Then, from the feature file) and each check its script makes (`expect(…)`), this story's
+tests first. If a scenario or a check is wrong, deny and say which: the reason goes to the
+run, and you are asked again once a scenario, a test or a page object has been changed, not
+before. A third denial ends the run. A denial with no reason ends the run at once, because
+there is nothing for it to change. In the terminal and in the approval file the same holds;
+they show the request without the scenarios, so read the two files yourself there.
+
 **Approving locator repairs.** When a test fails because a locator no longer matches, the run
-reads the page, ranks what is on it and changes the locator in the spec. By default nobody is
-asked. Set `approve_repairs` in the config to see the change first:
+reads the page, ranks what is on it and changes the locator in the spec. A project set up from
+3.1.0 on (`aqa init`, or Set up in the page) asks every time: the config is written with
+`approve_repairs: always`. A config without the key asks nobody, as before. In the page the
+question shows the line as it is and as it would be, and says "Weaker than before" when the new
+line takes the first match on the page, drops a name or a filter the old one had, or looks at
+the whole page where the old one looked inside one part of it. The setting:
 
 ```yaml
 agent:
@@ -775,8 +805,11 @@ one story before you rely on it, and leave the key out to go back.
 ## 8. In a web page: `aqa serve`
 
 ```bash
-aqa serve --config ai-quality.config.yaml --workspace . --ledger .aqa
+aqa serve
 ```
+
+In the project folder that is enough: the config is `ai-quality.config.yaml` in the folder unless
+`--config` names another, and the folder is the current one unless `--workspace` names another.
 
 This opens the project in your browser, at an address on this machine (`http://127.0.0.1:4317/`
 unless that port is taken). It is for the person at this machine: it does not listen on the network,
@@ -784,18 +817,100 @@ and it is not a server for a team.
 
 | Screen     | What it is for                                                                                                                                               |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| New run    | Name the story, tick the kinds of test, start. The kinds are ticked as the config has them; kinds that come in a later release are listed and cannot be ticked. |
-| Runs       | Every run in the ledger, newest first, with its status.                                                                                                      |
-| A run      | Its stages as the terminal prints them, its counts, every ledger event (select a line to see the event itself), and any approval waiting for you.            |
+| New run    | Type the story's number and choose **Find the story**: its title, state and acceptance criteria are read from the tracker and shown back, so a wrong number is seen before a run is spent on it. Tick the kinds of test (each with a line saying what it is), add a note for the run if you have one, and read **What will happen**: the steps of the run, with "asks you" on each one that stops for your decision under this project's settings. Then start. When requirement documents have been read (the Documents screen), a card says so, the run is allowed to search them unless you untick it, and the passages that share words with the story you found are shown. |
+| Documents  | The project's requirement documents: name the folders, read them, and try the search a run makes (below). |
+| Runs       | Every run, newest first: its story, when it started, where it is ("needs you" when a decision is waiting) and its last result. |
+| Approvals  | Every decision that is waiting, across all runs, with how long it has waited and a **Decide** button; below, the last answers given. The tab shows the number waiting. |
+| A run      | Where it is, as six steps (read the story, test cases, write the tests, run the tests, report, finished) with one sentence saying what is happening now; when a run ended with something left for you (the ledger's status `blocked`), the page says **needs a person** and lists what is left in plain words under "What needs a person"; any approval waiting for you; the test results, one row per test and browser; then its stages as the terminal prints them, its counts and every ledger event (select a line to see the event itself). When the run has run the tests, **Open the Playwright report** opens Playwright's own report of the last run of the suite. |
 | Coverage   | What `aqa coverage` prints: each story's design items, the test for each, and its last result.                                                               |
 | Evaluation | The page `aqa eval --html` writes, from the `eval.json` in the ledger folder or the workspace.                                                               |
 | Memory     | What `aqa memory list` prints, worked out from the ledgers when the screen opens.                                                                            |
-| Settings   | The kinds of test, the budget and what is kept of it for repairs, and what a person approves.                                                                |
+| Settings   | The kinds of test, the budget and what is kept of it for repairs, and what a person approves, including whether the test cases are shown as Given / When / Then. |
+| Set up     | The tracker, the model, the application under test and its test account. Shown first when the folder has no config yet.                                       |
 
-**Approvals.** When a run asks for an approval, "Waiting for you" appears at the top with a count.
-The request is shown as the terminal shows it: the summary, the runtime's note about it (for a test
-design: which items are new, which are already tested, which changed), and each call with its
-arguments. Approve, or deny with a reason. The answer is written to the same approval file that
+**Set up (3.1.0).** Four parts: the project folder, where the stories are, the AI model, and the
+application under test. Each of the last three has a button that asks one read-only question with
+what you typed (the tracker for your project, the model provider for its list of models, the
+application for its first page) and says in a line whether it worked. Saving writes:
+
+- `.env`, with the keys, the addresses and the test account. `.gitignore` is made to cover it
+  first. A key is written and never shown again: the page afterwards says only that it is saved.
+  A field left empty changes nothing. A value you type over a saved one replaces it, and the file
+  as it was is kept beside it as `.env.before_setup_<time>.bak`, which git also ignores.
+- `ai-quality.config.yaml`, when there is none; an existing one is left unless you tick the box.
+- `playwright.config.ts`, when the folder has no Playwright config: the browsers you ticked, and
+  a screenshot, a video and a step recording kept for every failed test. If the folder has no
+  Playwright yet the page says which three commands install it.
+
+Keys never leave this machine except to the service they belong to, when you press its test
+button or a run uses them.
+
+**Requirement documents (3.1.0).** Specifications and rules the project keeps as files. On the
+**Documents** screen:
+
+1. _Where they are._ Name one or more folders (or single files), one on a line. A folder is inside
+   the project and is written relative to it (`docs/requirements`); documents kept elsewhere are
+   copied into a folder of the project first. Folders that already hold documents are offered as
+   buttons. **Save and read the documents** writes `agent.knowledge.paths` in the config file
+   (nothing else in the file changes) and reads the documents, as `aqa index` does.
+2. _What is read._ The files, how much text each has, and what was left out and why. Read:
+   Markdown (`.md`, `.markdown`), plain text (`.txt`) and Word (`.docx`, from 3.1.0: headings,
+   paragraphs and tables; not text boxes, headers, footers, footnotes or pictures). A PDF and an
+   old `.doc` are listed as left out: save them as Word or text. If a document changed since it
+   was read, the screen says so; read them again.
+3. _Try a search._ The search a run makes: by the words in the passages, best match first, five
+   at most. If the passage you expect is not found here, a run will not find it either.
+
+Reading the documents calls no model and sends nothing anywhere; the index is a folder of files
+under the ledger (`.aqa/knowledge/`). A run is given no passage by this screen. With **Let this
+run search them** ticked on New run, the run gets the `docs.search` tool and looks a rule up when
+the story names it without its value; the design item then cites the passage, and you see the
+citation when you approve. A passage never overrules the story. The search is by keyword; a
+search by meaning (embeddings) is not in this version.
+
+**Evidence of a test run (3.1.0).** Every run of the suite in a run also writes Playwright's own
+HTML report into the run's folder (`.aqa/runs/<run>/evidence/report/`). **Open the Playwright
+report**, on the run's screen and on each approval while one is open, opens it in a new tab:
+every test with its steps, and for a failed test its screenshot, its video and its trace (the
+step-by-step recording, with the page as it was at each step). So a bug is decided with the
+failure in front of you. The report is the last run of the suite in that run; an earlier one is
+replaced. What a failed test keeps is set in the project's `playwright.config.ts`
+(`screenshot: "only-on-failure"`, `video: "retain-on-failure"`, `trace: "retain-on-failure"`);
+the set-up screen writes these for a new project, and an older project that keeps no video has
+none in its report. The report is served from a second address on this machine, so that nothing
+in it can reach this page.
+
+**A bug belongs under its story (3.1.0).** In Azure DevOps a bug is a child of the story and
+carries the failing test's screenshot, video and trace as attachments. (Before 3.1.0 the story
+was named when the bug was created, but Microsoft's server made no link; attestqa now adds it,
+and the run's report says so if Azure DevOps refuses.)
+In Jira a bug is, as before, an issue of type Bug linked to the story with its evidence attached;
+with `bug_as: subtask` in the config it is created as a sub-task of the story instead (the
+project's sub-task type made for bugs if it has one, else its sub-task type; a project with no
+sub-task type gets the linked Bug, and the result says so). Either way one question is asked per
+bug, and nothing is filed without your answer.
+
+**Test cases as Given / When / Then (3.1.0).** With **Show the test cases as Given / When /
+Then** ticked in Settings (`design_scenarios: true`; a project set up from 3.1.0 has it on), each
+test case you approve is the scenario that will be written: its name and its steps. A design that
+comes without them is sent back before you are asked. The scenario then written to the feature
+file must keep what you approved: each part (Given, When, Then), each check and each quoted value.
+A step may be reworded so that the generator understands it, and a step may be added; anything
+else is refused and has to come back to you as a changed design. The same holds when a test
+fails: if the page does not show a text your approved test case expects (the button reads
+"Remove" where "Remove from cart" was approved), that is put to you as a possible bug, not as a
+locator repair that changes the expected text.
+
+**Approvals.** When a run asks for an approval, the **Approvals** tab shows a count and a small box appears at the bottom right of whatever screen you are on, naming the story. The box only leads to the question: **Open it** goes to the run, **Later** puts the box away and leaves the count. You answer on the run's own screen, where what you are approving can be read. With **Tell me on the desktop when a run needs me** (New run, Approvals) the browser asks once for permission and then also shows a desktop notice. A run started from the page waits a day for an answer unless you choose a shorter wait.
+The request is said in plain words first (from 3.1.0): what is asked, and what approving and
+denying each do. A test design is shown as its test cases, each under its acceptance criterion
+with what the test does and what must then be true; running the suite says which file runs;
+a write to the tracker says how many test cases, bugs or comments and shows their text; a
+locator repair shows the line as it is now and as it would be. Under it, folded, are the
+runtime's note (for a test design: which items are new, which are already tested, which
+changed) and the exact request as it is recorded, each call with its arguments. The plain
+words are worked out from that record and are not themselves recorded: what you approve is
+the call. Approve, or deny with a reason. The answer is written to the same approval file that
 `--approval file` reads (§4), so answering here, in VS Code, or by editing the file are the same
 act, and whoever answers first is the answer. A request the run stopped waiting for (nobody
 answered in time, or the run has ended) is shown as closed and cannot be answered.
@@ -814,7 +929,8 @@ the page read it is not overwritten. A JSON config is shown but not edited. Keys
 not on this screen and are never read by it: they stay in `.env`.
 
 ```
-aqa serve --config <file>
+aqa serve
+    [--config <file>] default: ai-quality.config.yaml in the workspace
     [--workspace .] [--ledger .aqa] [--env .env]
     [--port 4317]     a named port must be free; without it the next free one is taken; 0 = any
     [--no-open]       print the address, do not open a browser

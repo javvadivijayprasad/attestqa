@@ -57,7 +57,7 @@ export function sameClaimHealed(before: string, after: string, healed: Set<strin
  * page button, and moving `toHaveClass(/active/)` from the button to that list
  * item was refused eight times as "dropping the claim".
  */
-function sameClaimOnARelative(before: string, after: string): boolean {
+export function sameClaimOnARelative(before: string, after: string): boolean {
   const split = (x: string) => {
     const m = /\.(?:not\s*\.\s*)?to[A-Z]\w*/.exec(x);
     return m ? [x.slice(0, m.index), x.slice(m.index)] : undefined;
@@ -71,6 +71,8 @@ function sameClaimOnARelative(before: string, after: string): boolean {
   if (oldLocators.length === 0) return false;
   const newTarget = squash(b[0] as string);
   if (newTarget === squash(a[0] as string)) return false;
+  // `.or(…)` reaches from the element to anything else on the page: wider, not a relative.
+  if (/\.or\(/.test(newTarget)) return false;
   return oldLocators.every((l) => newTarget.includes(squash(l)));
 }
 

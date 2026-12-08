@@ -5,9 +5,10 @@ import type { AnyRunEvent, Skill } from "../types.js";
 import { StoryToTestsVerifier, type StoryToTestsOptions } from "../verify/story-to-tests.js";
 import { gatherStoryContext } from "./story-context.js";
 import { gatherJiraStoryContext } from "./jira-story-context.js";
-import { normId, type Tracker } from "../design/ids.js";
+import { normId, type Tracker, type TrackerId } from "../design/ids.js";
 import { lockedScenarios, makeStoryRefusal } from "./story-rules.js";
 import { composeRunReport } from "../mcp/adapters/summary.js";
+import { emptyStepTitles } from "../mcp/adapters/pw.js";
 import { composeQaRecord } from "../report/qa-record.js";
 import { readSourceFiles } from "../report/coverage.js";
 import { AUTHORING_TOOLS, chooseRoute } from "../route/route.js";
@@ -17,6 +18,8 @@ import {
   featurePathFor,
   parseDesign,
   specPathFor,
+  storyTestTitles,
+  testsByTitle,
 } from "../design/test-design.js";
 import { nameChanged, suiteChangedSinceLastFullRun } from "../runtime/rerun.js";
 
@@ -389,15 +392,16 @@ ${design}2. ONE FEATURE FILE PER EPIC — ADD TO IT, DO NOT REPLACE IT.
    First, credentials. A .feature file has no access to the environment, so a
    step like:
 
-     WRONG   When I find the Email field and enter "[AQA_APP_USER]"
+     When I find the Email field and enter "AQA_APP_USER"
 
-   binds cleanly and then types the sixteen literal characters "[AQA_APP_USER]"
-   into the field. Write the credential steps with a placeholder name you will
-   recognise, expect them to land as bound steps typing the wrong thing, and
-   fix those two lines in the generated spec in step 4 to read
-   process.env["AQA_APP_USER"] and process.env["AQA_APP_PASS"]. That is the one
-   sanctioned edit to a step bdd2pw bound, and it is an edit to the VALUE only,
-   never to the locator.
+   binds cleanly and would type the twelve letters of the name into the field.
+   Write a credential step with exactly the variable's name as its value,
+   "AQA_APP_USER" or "AQA_APP_PASS", and nothing else in the quotes. When the
+   spec is generated, the runtime changes those steps to read
+   process.env["AQA_APP_USER"] and process.env["AQA_APP_PASS"], and the
+   scaffold result says how many it changed. Any other placeholder is typed as
+   it stands; if you find one in the generated spec, correct that VALUE to the
+   process.env read, never the locator.
 
    Second, layer. These are HTTP rules:
 
@@ -1029,6 +1033,31 @@ export function waitingForNewTests(events: AnyRunEvent[], untested: readonly str
   return !events.slice(from + 1).some((e) => e.kind === "verify");
 }
 
+/**
+ * The story's tests that are on disk but not written yet: a test the generator
+ * left as `test.fixme` / `test.skip`, or one that still holds a step with
+ * nothing in it. bdd2pw makes one for every scenario whose steps it cannot
+ * bind, and the agent fills them in afterwards.
+ *
+ * The suite's first run waits for these as it waits for a missing test
+ * (`waitingForNewTests`). Run 20261207T174202Z-2cb9bf31 (story 195, the first
+ * run with the scenarios and checks shown beside "Run the tests"): the spec was
+ * scaffolded with all three tests as skeletons, the runtime asked to run it at
+ * once, the person was shown three tests that checked nothing and approved, and
+ * the result was 9 skipped. The tests were written after that, and ran under an
+ * approval given before they existed.
+ */
+export function unwrittenTests(spec: string, storyId: TrackerId): string[] {
+  const mine = storyTestTitles(spec, storyId);
+  const out: string[] = [];
+  for (const [title, body] of testsByTitle(spec)) {
+    if (!mine.has(title)) continue;
+    if (/^test\.(?:fixme|skip)\s*\(/.test(body) || emptyStepTitles(body).length > 0)
+      out.push(title);
+  }
+  return out;
+}
+
 export function storyToTestsSkill(
   input: StoryToTestsOptions & {
     /** Azure DevOps project, passed on every preflight read. */
@@ -1065,6 +1094,19 @@ export function storyToTestsSkill(
       ...(facts.story?.id !== undefined ? { story: facts.story.id } : {}),
     });
     return design.items.filter((it) => !covered.has(it.id)).map((it) => it.id);
+  };
+  /** This story's tests in the epic's spec that are still skeletons (`unwrittenTests`). */
+  const skeletonTests = (events: AnyRunEvent[]): string[] => {
+    const facts = storyFacts(events);
+    const spec = facts ? specPathFor(facts) : undefined;
+    if (!facts?.story?.id || !spec || !options.workspaceDir) return [];
+    const full = join(options.workspaceDir, spec);
+    if (!existsSync(full)) return [];
+    try {
+      return unwrittenTests(readFileSync(full, "utf8"), facts.story.id);
+    } catch {
+      return [];
+    }
   };
   /** The `jira.record_qa` call for this run (ADR-004), or undefined with nothing to record. */
   const qaRecordCall = (
@@ -1358,6 +1400,7 @@ export function storyToTestsSkill(
       // neighbours' in a shared epic file (W35).
       ...(options.workItem ? { workItem: options.workItem } : {}),
       ...(options.examplesOffered ? { examplesOffered: true } : {}),
+      ...(options.designScenarios ? { designScenarios: true } : {}),
     }),
     // ADR-004: once the design is approved, its test cases go to the story's
     // QA sub-task straight away — covered by that approval, not asked again.
@@ -1555,7 +1598,13 @@ export function storyToTestsSkill(
       if (lastFullRun === undefined && waitingForChangedTests(events)) return undefined;
       // Nor before this story has its tests: in a file other stories share,
       // a run now is a run of the neighbours' tests (`waitingForNewTests`).
-      if (lastFullRun === undefined && waitingForNewTests(events, untestedItems(events)))
+      // Nor while its tests are skeletons the generator left for the agent to
+      // write: the first run is the one a person is asked about, and what they
+      // are shown then should be the tests, not their outlines (`unwrittenTests`).
+      if (
+        lastFullRun === undefined &&
+        waitingForNewTests(events, [...untestedItems(events), ...skeletonTests(events)])
+      )
         return undefined;
       if (lastFullRun === undefined)
         return { toolName: "pw.run_tests", args: { spec }, why: "nothing has run yet" };

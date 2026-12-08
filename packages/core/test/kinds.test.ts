@@ -213,6 +213,47 @@ describe("responsive", () => {
     // A functional test is not asked for a viewport.
     expect(shapeProblems(asItem(functional), "await page.goto('/');")).toEqual([]);
   });
+
+  // Run 20261207T162209Z-cce04124 (story 194, attestqa 3.0.0, 24 passed): the test of the
+  // responsive item set both widths from a list, and the run ended blocked on
+  // "never sets a viewport 390, 768 wide". The body below is that test as it was written.
+  it("a test that sets each width in turn from a list sets them", () => {
+    const item = asItem({
+      ...responsive,
+      conditions: [
+        "Viewport 390x844 (phone): the product list uses the phone layout; assert no horizontal scrolling.",
+        "Viewport 768x1024 (tablet): the product list uses the tablet width named in AC-1.",
+      ],
+    });
+    const looped = `const productListPage = new ProductListPage(page);
+    for (const width of [390, 768]) {
+      await test.step(\`Given the viewport is \${width} pixels wide\`, async () => {
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 1024 });
+      });
+      await test.step("And I am on the product list page", async () => {
+        await productListPage.goto();
+      });
+      await test.step("Then the product list shows 6 products", async () => {
+        await expect(page.locator('[data-test="inventory-item"]')).toHaveCount(6);
+      });
+    }`;
+    expect(shapeProblems(item, looped)).toEqual([]);
+    // A list that leaves a width out is still told so.
+    const short = shapeProblems(item, looped.replace("[390, 768]", "[390]"));
+    expect(short).toHaveLength(1);
+    expect(short[0]).toContain("never sets a viewport 768 wide");
+    // A width that stands only in a title or a comment is not a width the test sets.
+    const titled = `// checked at 390 and 768
+      await test.step("Given the viewport is 390 or 768 pixels wide", async () => {
+        await page.setViewportSize({ width, height: 844 });
+      });`;
+    expect(shapeProblems(item, titled)[0]).toContain("never sets a viewport 390, 768 wide");
+    // A width written in the call is read as before, whatever else the test holds.
+    const named = `const phone = { width: 390, height: 844 };
+      await page.setViewportSize(phone);
+      await page.setViewportSize({ width: 768, height: 1024 });`;
+    expect(shapeProblems(item, named)).toEqual([]);
+  });
 });
 
 describe("cross-browser", () => {

@@ -74,7 +74,7 @@ export class StageTracker {
   /** Failing tests an open bug from an earlier run already records (verifier limitation). */
   private alreadyFiled: Array<{ test: string; bug: string }> = [];
   /** Filed bugs and the QA record, with the links a person opens. */
-  private filed: Array<{ key: string; url: string; attached: number }> = [];
+  private filed: Array<{ key: string; url: string; attached: number; note?: string }> = [];
   private qaRecord: { key: string; url: string } | undefined;
   /** Failing tests of the last full run, with Playwright's screenshot of each. */
   private lastFailures: Array<{ title: string; screenshot?: string }> = [];
@@ -126,7 +126,8 @@ export class StageTracker {
           );
           break;
         }
-        start("design");
+        // A run the route stopped (P0) designs nothing: no stage starts.
+        if (this.route !== "P0") start("design");
         break;
       }
       case "approval_requested": {
@@ -219,7 +220,14 @@ export class StageTracker {
             this.filed.push({
               key,
               url,
-              attached: Array.isArray(r["attached"]) ? r["attached"].length : 0,
+              // Jira names the files; Azure DevOps counts them (run
+              // 20261207T222426Z-a12ce30f: bug #210 had 3 and the report said none).
+              attached: Array.isArray(r["attached"])
+                ? r["attached"].length
+                : typeof r["attached"] === "number"
+                  ? r["attached"]
+                  : 0,
+              ...(typeof r["parentNote"] === "string" ? { note: r["parentNote"] } : {}),
             });
         }
         if (ok && c.toolName === "jira.record_qa" && typeof r["url"] === "string" && r["qaKey"])
@@ -228,6 +236,8 @@ export class StageTracker {
       }
       case "agent": {
         const role = String(p["role"] ?? "");
+        // The healer standing down for one test starts nothing.
+        if (typeof p["stoodDown"] === "string") break;
         if (role === "heal") {
           // A second heal after the first finished is the same stage again.
           this.done.delete("healing");
@@ -306,9 +316,11 @@ export class StageTracker {
         if (this.started.has("execution")) finish("execution");
         if (this.started.has("healing")) finish("healing");
         if (this.started.has("analysis")) finish("analysis", `last result — ${this.analysis}`);
-        if (!this.started.has("defects"))
-          out.push(`== ${LABEL.defects}: none — no failure was put forward as a defect`);
-        else finish("defects");
+        if (!this.started.has("defects")) {
+          // Nothing ran in a run the route stopped, so there was nothing to put forward.
+          if (this.route !== "P0")
+            out.push(`== ${LABEL.defects}: none — no failure was put forward as a defect`);
+        } else finish("defects");
         const res = this.lastFull ?? this.lastAny;
         out.push("== Report");
         if (res) {
@@ -339,13 +351,15 @@ export class StageTracker {
             `     Already filed : ${a.bug} — "${a.test}" still fails; filed by an earlier run, ` +
               "not yet confirmed by a person, not filed again",
           );
-        for (const f of this.filed)
+        for (const f of this.filed) {
           out.push(
             `       ${f.key}${f.url ? `  ${f.url}` : ""}` +
               (f.attached > 0
                 ? `  (${f.attached} file${f.attached > 1 ? "s" : ""} attached: screenshot/trace)`
                 : ""),
           );
+          if (f.note) out.push(`         ${f.note}`);
+        }
         if (this.qaRecord)
           out.push(`     Test cases    : ${this.qaRecord.key}  ${this.qaRecord.url}`);
         // How the budget was split, in a run that keeps a reserve for repairs.

@@ -1015,3 +1015,20 @@ describe("a ledger names the engine that wrote it (20261022T101137Z)", () => {
     });
   });
 });
+
+describe("a run's closing summary", () => {
+  it("starts with what the run did, not with the model's words to itself", async () => {
+    const { closingWords } = await import("../src/runtime/loop.js");
+    expect(closingWords("No further tool calls.\n\nThe epic says this is SauceDemo.")).toBe(
+      "The epic says this is SauceDemo.",
+    );
+    expect(closingWords("Stopping here.\n\nCovered story SCRUM-42.")).toBe(
+      "Covered story SCRUM-42.",
+    );
+    // Anything else is the model's own account and stays as it is.
+    expect(closingWords("Stopping the suite here would hide AC-2.")).toBe(
+      "Stopping the suite here would hide AC-2.",
+    );
+    expect(closingWords("No further tool calls.")).toBe("");
+  });
+});

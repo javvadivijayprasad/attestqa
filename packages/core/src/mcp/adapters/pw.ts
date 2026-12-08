@@ -14,7 +14,20 @@ export interface PwOptions {
   command?: string;
   args?: string[];
   timeoutMs?: number;
+  /**
+   * Where this run keeps what a person looks at afterwards (absolute; the
+   * run's own folder in the ledger). When set, `run_tests` also has Playwright
+   * write its HTML report there, under `report/`: the report holds each
+   * failure's screenshot, video and trace, where `test-results/` is emptied by
+   * the next run of the suite. Unset, `run_tests` is as it always was.
+   */
+  evidenceDir?: string;
 }
+
+/** The folder of Playwright's HTML report inside a run's evidence folder. */
+/** The folder, inside a run's own folder in the ledger, that holds what a person looks at. */
+export const EVIDENCE_DIR = "evidence";
+export const REPORT_DIR = "report";
 
 export interface TestRunSummary {
   passed: number;
@@ -57,6 +70,8 @@ export interface TestRunSummary {
      */
     screenshot?: string;
     trace?: string;
+    /** The recording of the failing test, when the suite's config keeps one. */
+    video?: string;
     /**
      * In a suite with more than one Playwright project (one per browser): the
      * projects this test failed in. The message, page and screenshot are those
@@ -125,6 +140,12 @@ export interface TestRunSummary {
    * (W17, F-0099); present only when there is at least one.
    */
   loadErrors?: string[];
+  /**
+   * Playwright's HTML report of THIS call (absolute path of its index.html),
+   * when the run keeps evidence and Playwright wrote one. For a person: the
+   * page opens it. Nothing in the run reads it.
+   */
+  report?: string;
   exitCode: number;
 }
 
@@ -167,8 +188,10 @@ export class PwTools implements ToolClient {
   private readonly command: string;
   private readonly baseArgs: string[];
   private readonly timeoutMs: number;
+  private readonly evidenceDir: string | undefined;
 
   constructor(workspaceDir: string, opts: PwOptions = {}) {
+    this.evidenceDir = opts.evidenceDir;
     this.fs = new FsTools(workspaceDir);
     this.workspace = workspaceDir;
     this.runner = opts.runner ?? execFileRunner;
@@ -280,13 +303,28 @@ export class PwTools implements ToolClient {
     // The approved images as they are before the suite runs: whatever the run
     // does to them is undone afterwards (visual/baselines.ts).
     const baselinesBefore = readBaselines(this.workspace);
+    // With an evidence folder, Playwright also writes its HTML report there.
+    // The JSON on stdout is still what is parsed. The report must never open a
+    // browser and wait (its default after a failure): both names of that
+    // setting are given, the current one and the one older versions read.
+    const reportDir = this.evidenceDir ? join(this.evidenceDir, REPORT_DIR) : undefined;
     const r = await this.runner(
       this.command,
-      [...this.baseArgs, ...extra, "--reporter=json"],
-      // PLAYWRIGHT_JSON_OUTPUT_NAME would need env support in the runner; the
-      // reporter also writes to stdout, which is what we parse. The file is
-      // read when the project is configured to produce one.
-      { cwd: this.workspace, timeoutMs: this.timeoutMs },
+      [...this.baseArgs, ...extra, reportDir ? "--reporter=json,html" : "--reporter=json"],
+      {
+        cwd: this.workspace,
+        timeoutMs: this.timeoutMs,
+        ...(reportDir
+          ? {
+              env: {
+                PLAYWRIGHT_HTML_OPEN: "never",
+                PW_TEST_HTML_REPORT_OPEN: "never",
+                PLAYWRIGHT_HTML_OUTPUT_DIR: reportDir,
+                PLAYWRIGHT_HTML_REPORT: reportDir,
+              },
+            }
+          : {}),
+      },
     );
     const reportAbs = join(this.workspace, reportRel);
 
@@ -314,6 +352,11 @@ export class PwTools implements ToolClient {
       parsed = raw ? JSON.parse(raw) : undefined;
     } catch {
       parsed = undefined;
+    }
+    if (summary && reportDir) {
+      const index = join(reportDir, "index.html");
+      // Only a report this call wrote: an older one is another call's result.
+      if (existsSync(index) && statSync(index).mtimeMs >= startedAt - 1000) summary.report = index;
     }
     const candidates = withholdBaselines(this.workspace, baselinesBefore, parsed);
     if (summary && candidates.length > 0) {
@@ -502,8 +545,18 @@ export function withUnimplemented(
  * the agent has not implemented. A `[SKIPPED]` title or a `// TODO` comment is a
  * marker the agent can leave behind after writing a working step, so emptiness
  * is read from the body, not from the markers (W14, F-0096).
+ *
+ * One step is rightly empty: "I leave the Password field empty". bdd2pw binds
+ * it by a rule and writes `// intentionally left empty: Password`; there is
+ * nothing to do. Run 20261207T231024Z-46030010 (story 211): AC-1 held that
+ * step, passed in three browsers, and was reported as not implemented. It is
+ * told by both the generator's comment and a title that says so, so the
+ * comment alone on any other step changes nothing.
  */
-function emptyStepTitles(testBody: string): string[] {
+const LEFT_EMPTY_COMMENT = /\/\/\s*intentionally left empty\b/i;
+const LEFT_EMPTY_TITLE = /\b(?:leaves?|left|keeps?|kept)\b.*\b(?:empty|blank)\b/i;
+
+export function emptyStepTitles(testBody: string): string[] {
   const out: string[] = [];
   const open =
     /test\.step\(\s*(["'`])((?:\\.|(?!\1)[\s\S])*?)\1\s*,\s*async\s*\([^)]*\)\s*=>\s*\{/g;
@@ -521,12 +574,13 @@ function emptyStepTitles(testBody: string): string[] {
       if (c === "{") depth++;
       else if (c === "}") depth--;
     }
-    const code = testBody
-      .slice(start, Math.max(start, i - 1))
+    const written = testBody.slice(start, Math.max(start, i - 1));
+    const code = written
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/\/\/[^\n]*/g, "")
       .trim();
-    if (code.length === 0) out.push(stepTitle);
+    const meantEmpty = LEFT_EMPTY_COMMENT.test(written) && LEFT_EMPTY_TITLE.test(stepTitle);
+    if (code.length === 0 && !meantEmpty) out.push(stepTitle);
     open.lastIndex = i;
   }
   return out;
@@ -537,9 +591,14 @@ function applyUnimplemented(
   unimplemented: Array<{ title: string; file: string; steps: string[] }>,
 ): TestRunSummary {
   const names = new Set(unimplemented.map((u) => u.title));
-  const passedButEmpty = (summary.tests ?? []).filter(
-    (t) => names.has(t.title) && t.status === "passed",
-  ).length;
+  // `passed` counts a test once per browser it ran in, so it is taken out
+  // once per browser too (the same run: 9 passes less one test read 8).
+  const passedButEmpty = (summary.tests ?? [])
+    .filter((t) => names.has(t.title) && t.status === "passed")
+    .reduce(
+      (n, t) => n + Math.max(1, (t.browsers ?? []).filter((b) => b.status === "passed").length),
+      0,
+    );
   return {
     ...summary,
     // A test with empty steps is not counted as passed.
@@ -675,6 +734,10 @@ function walkSuites(
         (a) => a.name === "screenshot" || /^image\//.test(a.contentType ?? ""),
       );
       const trace = attachmentPath(spec, (a) => a.name === "trace");
+      const video = attachmentPath(
+        spec,
+        (a) => a.name === "video" || /^video\//.test(a.contentType ?? ""),
+      );
       out.push({
         title,
         file: f,
@@ -683,6 +746,7 @@ function walkSuites(
         ...(page?.controls ? { controlsAtFailure: page.controls } : {}),
         ...(screenshot ? { screenshot } : {}),
         ...(trace ? { trace } : {}),
+        ...(video ? { video } : {}),
         projects: browsers
           ? browsers.filter((b) => b.status === "failed").map((b) => b.project)
           : [project],

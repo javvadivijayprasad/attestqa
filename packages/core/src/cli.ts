@@ -46,7 +46,8 @@ import { DEFAULT_MANIFEST } from "./mcp/manifest.js";
 import { azureDevOpsServer, playwrightServer } from "./mcp/servers.js";
 import { FsTools } from "./mcp/adapters/fs.js";
 import { Bdd2PwTools } from "./mcp/adapters/bdd2pw.js";
-import { PwTools } from "./mcp/adapters/pw.js";
+import { EVIDENCE_DIR, PwTools } from "./mcp/adapters/pw.js";
+import { AdoBugEvidence } from "./mcp/adapters/ado-evidence.js";
 import { JiraTools } from "./mcp/adapters/jira.js";
 import { normId, TRACKERS, type Tracker } from "./design/ids.js";
 import { TcgTools } from "./mcp/adapters/tcg.js";
@@ -132,7 +133,7 @@ const USAGE = `aqa — agentic QA runtime
 
 Usage:
   aqa init [--tracker jira|ado] [--scope <KEY | id-range>] [--url <app url>]
-           [--model anthropic|claude-gateway|azure-openai|gateway|copilot] [--model-endpoint <url>]
+           [--model anthropic|claude-gateway|azure-openai|gateway|copilot|openai] [--model-endpoint <url>]
            [--model-name <name>] [--dir .] [--force]
       Set up a Playwright project for attestqa: writes ai-quality.config.yaml (no secrets),
       a .env with empty credential lines to fill in (never overwritten), and .gitignore
@@ -173,7 +174,7 @@ Usage:
 
   aqa index --config <ai-quality.config.yaml> [--workspace .] [--ledger .aqa]
       Build the search index of the project's own documents: the folders and files named
-      in agent.knowledge.paths (Markdown and plain text), cut into passages at their
+      in agent.knowledge.paths (Markdown, plain text and Word .docx), cut into passages at their
       headings and written to <ledger>/knowledge/. No model is called and nothing leaves
       the machine. Run it again after the documents change — the index is never rebuilt
       by itself, so what a run was told always has a record. Run reports, failure
@@ -353,7 +354,8 @@ export async function init(args: string[], io: CliIo, ask: Ask = terminalAsk): P
         "  3  Azure OpenAI\n" +
         "  4  Another OpenAI-compatible company gateway\n" +
         "  5  GitHub Copilot (stories then run from VS Code, through the attestqa extension)\n" +
-        "1-5: ",
+        "  6  OpenAI with an API key\n" +
+        "1-6: ",
     ),
   );
   let modelEndpoint = flag(args, "--model-endpoint");
@@ -379,6 +381,7 @@ export async function init(args: string[], io: CliIo, ask: Ask = terminalAsk): P
       route === "azure-openai" ? "Deployment name: " : "Model name the gateway exposes: ",
     );
   }
+  if (route === "openai") modelName ??= await need("--model-name", "Model name (e.g. gpt-5.5): ");
   const dir = resolve(flag(args, "--dir") ?? ".");
 
   const r = runInit({
@@ -476,6 +479,8 @@ async function buildTooling(
   knowledge?: AgentConfig["knowledge"],
   /** The run being started, so `memory.recall` reads the runs before it and not itself. */
   currentRunId?: string,
+  /** `agent.bug_as`: how a Jira bug is tied to its story. */
+  bugAs?: AgentConfig["bug_as"],
 ): Promise<{
   specs: ServerSpec[];
   tools: ToolClient;
@@ -593,9 +598,27 @@ async function buildTooling(
           if (governed)
             io.err(`aqa: bdd2pw LLM fallback ${llmFallback}, governed by the sidecar\n`);
         }
-        if (wanted.includes("pw")) clients.push(new PwTools(workspace));
+        if (wanted.includes("pw"))
+          clients.push(
+            new PwTools(
+              workspace,
+              // A run keeps Playwright's report in its own folder, for the page to open.
+              currentRunId
+                ? {
+                    evidenceDir: resolve(
+                      flag(args, "--ledger") ?? ".aqa",
+                      "runs",
+                      currentRunId,
+                      EVIDENCE_DIR,
+                    ),
+                  }
+                : {},
+            ),
+          );
         if (wanted.includes("jira") && env.jira)
-          clients.push(new JiraTools(env.jira, { evidenceRoot: workspace }));
+          clients.push(
+            new JiraTools(env.jira, { evidenceRoot: workspace, ...(bugAs ? { bugAs } : {}) }),
+          );
         if (wanted.includes("tcg") && env.tcgUrl) clients.push(new TcgTools(env.tcgUrl));
         if (wanted.includes("synthdata") && (env.synthdataCmd || env.synthdataCli))
           clients.push(
@@ -610,7 +633,14 @@ async function buildTooling(
         // What earlier runs observed (3.0.0). Off unless --servers names it.
         if (wanted.includes("memory"))
           clients.push(new MemoryTools(resolve(flag(args, "--ledger") ?? ".aqa"), currentRunId));
-        return { tools: new CompositeTools(clients), close: () => mcp.close() };
+        const all = new CompositeTools(clients);
+        // A bug filed in Azure DevOps is given the failing test's screenshot,
+        // video and trace (the Microsoft server has no call that attaches).
+        const tools =
+          env.azureDevOps && wanted.includes("ado") && wanted.includes("pw")
+            ? new AdoBugEvidence(all, env.azureDevOps, workspace)
+            : all;
+        return { tools, close: () => mcp.close() };
       })();
   return { specs, ...built, workspace };
 }
@@ -926,6 +956,7 @@ async function live(
     tracker === "jira" ? JIRA_SERVERS : DEFAULT_SERVERS,
     config.knowledge,
     ledger.runId,
+    config.bug_as,
   );
   try {
     const planName = config.scope.test_plans[0];
@@ -963,6 +994,7 @@ async function live(
             ...(canCreatePlans && planName ? { testPlan: planName } : {}),
             ...(canCreatePlans ? {} : { requireSuiteMembership: false }),
             ...(testTypes.length > 0 ? { testTypes } : {}),
+            ...(config.design_scenarios === true ? { designScenarios: true } : {}),
             // Stage 0: the framework already in this workspace decides where
             // the scenarios, the spec and the page objects go.
             workspaceDir: workspace,
@@ -998,7 +1030,7 @@ async function live(
     const tools = new CompositeTools([
       mcpTools,
       profileTools,
-      new TestDesignTools(ledger, testTypes, workspace),
+      new TestDesignTools(ledger, testTypes, workspace, config.design_scenarios === true),
       new HealTools(ledger),
       new SummaryTools(ledger, {
         workItem,
@@ -1153,10 +1185,13 @@ export async function serve(
   io: CliIo,
   hooks: { stopped?: Promise<void>; started?: (url: string) => void } = {},
 ): Promise<number> {
-  const configPath = flag(args, "--config");
-  if (!configPath) return (io.err("aqa serve: --config <ai-quality.config.yaml> is required\n"), 1);
+  // With no config yet the page opens on its set-up screen, which writes one:
+  // `aqa serve` in an empty folder is how a project starts.
+  const workspaceDir = resolve(flag(args, "--workspace") ?? ".");
+  const configPath = flag(args, "--config") ?? join(workspaceDir, CONFIG_FILE);
+  if (!existsSync(workspaceDir)) return (io.err(`aqa serve: no folder at ${workspaceDir}\n`), 1);
   if (!existsSync(resolve(configPath)))
-    return (io.err(`aqa serve: no config file at ${resolve(configPath)}\n`), 1);
+    io.err(`aqa serve: no config at ${resolve(configPath)} yet; the page opens on Set up\n`);
   const given = flag(args, "--port");
   const port = given === undefined ? 4317 : Number(given);
   if (!Number.isInteger(port) || port < 0 || port > 65535)
@@ -1167,7 +1202,7 @@ export async function serve(
     serving = await startServer({
       ctx: {
         configFile: resolve(configPath),
-        workspace: resolve(flag(args, "--workspace") ?? "."),
+        workspace: workspaceDir,
         ledgerRoot: resolve(flag(args, "--ledger") ?? ".aqa"),
         liveLine,
       },
@@ -1364,6 +1399,8 @@ export function liveLine(e: AnyRunEvent): string {
     case "agent": {
       const role = String(p["role"] ?? "");
       const tools = Array.isArray(p["tools"]) ? (p["tools"] as string[]).length : 0;
+      if (typeof p["stoodDown"] === "string")
+        return `aqa: the repair step has nothing to change for "${p["stoodDown"]}"\n`;
       return role === "default"
         ? "aqa: back to the full toolset\n"
         : `aqa: ${role} agent takes over — ${String(
@@ -1887,6 +1924,7 @@ export async function checkRules(args: string[], io: CliIo): Promise<number> {
       ...((config.test_types ?? []).length > 0
         ? { testTypes: config.test_types as TestType[] }
         : {}),
+      ...(config.design_scenarios === true ? { designScenarios: true } : {}),
       ...(workspace ? { workspaceDir: resolve(workspace) } : {}),
     });
     const r = replayRules(events, skill);

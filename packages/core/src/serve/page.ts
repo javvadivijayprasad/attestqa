@@ -27,6 +27,7 @@ header{border-bottom:1px solid var(--line);background:var(--raised);position:sti
 nav{max-width:1120px;margin:0 auto;padding:6px 8px 0;display:flex;flex-wrap:wrap;gap:2px}
 nav a{padding:8px 10px;color:var(--text-2);text-decoration:none;border-bottom:2px solid transparent}
 nav a:hover{color:var(--text)}
+nav a.minor{font-size:13px;color:var(--text-3)}nav a:not(.minor)+a.minor{margin-left:auto}
 nav a[aria-current=page]{color:var(--text);border-bottom-color:var(--accent);font-weight:600}
 .count{display:inline-block;min-width:20px;padding:0 6px;margin-left:6px;border-radius:10px;
 background:var(--warning);color:#fff;font-size:12px;font-weight:600;text-align:center}
@@ -40,7 +41,7 @@ a{color:var(--accent)}
 .card h2{margin-top:2px}
 fieldset.card{min-width:0}
 legend{font-weight:600;padding:0 6px}
-.card.wait{border-color:var(--warning);border-width:2px}
+.card.wait{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 15%,transparent)}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:12px 0}
 .tile{background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
 .tile b{display:block;font-size:22px;line-height:1.2;font-variant-numeric:tabular-nums}
@@ -61,7 +62,7 @@ color:var(--critical);border-color:var(--critical)}
 label{display:block;margin:10px 0 4px;font-weight:600;font-size:14px}
 label.tick{display:flex;gap:8px;align-items:baseline;font-weight:400;margin:4px 0}
 label.tick.off{color:var(--text-3)}
-input[type=text],input[type=number],select,textarea{width:100%;max-width:520px;padding:7px 9px;
+input[type=text],input[type=password],input[type=number],select,textarea{width:100%;max-width:520px;padding:7px 9px;
 border:1px solid var(--line);border-radius:6px;background:var(--raised);color:var(--text);font:inherit}
 textarea{min-height:64px}
 button{font:inherit;padding:7px 14px;border-radius:6px;border:1px solid var(--line);
@@ -81,6 +82,42 @@ button:disabled{opacity:.5;cursor:default}
 .msg{padding:8px 12px;border-radius:6px;margin:10px 0;border:1px solid var(--line)}
 .msg.bad{border-color:var(--critical);color:var(--critical)}
 .msg.ok{border-color:var(--good);color:var(--good)}
+.ask{color:var(--accent);font-weight:600;font-size:13px;margin:0;text-transform:uppercase;letter-spacing:.04em}
+.card.wait h3{font-size:18px;margin:2px 0 4px}
+h4{font-size:14px;margin:14px 0 4px}
+.case{border:1px solid var(--line);border-radius:6px;padding:8px 12px;margin:8px 0;background:var(--surface)}
+.case p{margin:3px 0}.case ol{margin:2px 0 4px;padding-left:22px}
+.label{color:var(--text-2);font-size:13px;font-weight:600}
+.scenario{margin-top:6px}.step{padding-left:14px}.step b{color:var(--accent)}
+pre.prose{font-family:inherit;font-size:14px}
+details{margin:8px 0}summary{cursor:pointer;color:var(--text-2)}
+.steps{list-style:none;display:flex;flex-wrap:wrap;gap:0;padding:0;margin:14px 0 8px}
+.steps li{flex:1;min-width:108px;padding:8px 10px;border-bottom:3px solid var(--line);color:var(--text-3);font-size:13px}
+.steps li.done{color:var(--text);border-color:var(--good)}
+.steps li.done::before{content:"\\2713  ";color:var(--good)}
+.steps li.now{color:var(--text);border-color:var(--accent);font-weight:600}
+.steps li.failed{color:var(--critical);border-color:var(--critical);font-weight:600}
+.steps li.attention{color:var(--text);border-color:var(--warning);font-weight:600}
+.nowline{font-weight:600;margin:4px 0 12px}
+.checks{margin:2px 0 4px;padding-left:20px}.checks li{overflow-wrap:anywhere;margin:2px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0 16px}
+.good{color:var(--good);font-weight:400}.bad{color:var(--critical)}
+.brand{color:inherit;text-decoration:none}
+a.button{display:inline-block;padding:7px 14px;border-radius:6px;border:1px solid var(--line);text-decoration:none;color:var(--text)}
+a.button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-text);font-weight:600}
+.row.head{justify-content:space-between;margin:0}.row.head h1{margin:0}
+.card.wait .decide{margin-left:auto}
+.card.scroll{padding:6px 8px}
+label.tick.kind{margin:6px 0}
+#plan th{width:28px;color:var(--text-3)}
+details#more{margin:12px 0;padding:0 4px}
+.popup{position:fixed;right:20px;bottom:20px;width:340px;max-width:calc(100vw - 40px);z-index:5;background:var(--raised);
+border:1px solid var(--accent);border-radius:10px;padding:14px 16px;box-shadow:0 8px 28px rgba(0,0,0,.22)}
+.popup[hidden]{display:none}.popup h3{margin:0 0 4px;font-size:16px}.popup p{margin:0 0 6px;color:var(--text-2)}
+.passage summary{color:var(--text)}button.folder{font-size:13px;padding:3px 10px}
+.evidence{margin:12px 0}
+.warn{border-left:3px solid var(--warning);padding:4px 10px;margin:8px 0;color:var(--text)}
+.why{color:var(--critical);font-size:13px;margin-top:2px;overflow-wrap:anywhere}
 iframe{width:100%;height:78vh;border:1px solid var(--line);border-radius:8px;background:var(--raised)}
 @media (max-width:600px){main{padding:14px 10px 48px}th,td{padding:6px 6px}}
 `;
@@ -99,7 +136,7 @@ export function renderPage(o: { token: string; nonce: string; version: string })
 </head>
 <body data-token="${attr(o.token)}" data-version="${attr(o.version)}">
 <header>
-<div class="bar"><span class="brand">attestqa</span><span class="where" id="where"></span></div>
+<div class="bar"><a class="brand" href="#/runs">attestqa</a><span class="where" id="where"></span></div>
 <nav id="nav" aria-label="Screens"></nav>
 </header>
 <main id="main"><p class="muted">Loading…</p></main>
