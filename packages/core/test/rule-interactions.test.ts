@@ -255,3 +255,13 @@ describe("Booker on Azure DevOps (20 Oct 2026)", () => {
     expect(proposal(events, 53) ?? "").not.toContain("execute path");
   });
 });
+
+describe("run 20261207T231024Z (story 211): the scenarios a person approved", () => {
+  const events = ledger("20261207T231024Z-46030010");
+
+  it("refuses the feature write that left out each scenario's approved Given step (event 73)", () => {
+    const said = judge(events, 73) ?? "";
+    expect(said).toMatch(/is not the scenario that was approved for D1: it has no Given step/);
+    expect(said).toContain("Given I am on the sign-in page");
+  });
+});

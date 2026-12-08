@@ -893,7 +893,10 @@ bug, and nothing is filed without your answer.
 **Test cases as Given / When / Then (3.1.0).** With **Show the test cases as Given / When /
 Then** ticked in Settings (`design_scenarios: true`; a project set up from 3.1.0 has it on), each
 test case you approve is the scenario that will be written: its name and its steps. A design that
-comes without them is sent back before you are asked.
+comes without them is sent back before you are asked. The scenario then written to the feature
+file must keep what you approved: each part (Given, When, Then), each check and each quoted value.
+A step may be reworded so that the generator understands it, and a step may be added; anything
+else is refused and has to come back to you as a changed design.
 
 **Approvals.** When a run asks for an approval, the **Approvals** tab shows a count and a small box appears at the bottom right of whatever screen you are on, naming the story. The box only leads to the question: **Open it** goes to the run, **Later** puts the box away and leaves the count. You answer on the run's own screen, where what you are approving can be read. With **Tell me on the desktop when a run needs me** (New run, Approvals) the browser asks once for permission and then also shows a desktop notice. A run started from the page waits a day for an answer unless you choose a shorter wait.
 The request is said in plain words first (from 3.1.0): what is asked, and what approving and

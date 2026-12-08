@@ -23,7 +23,7 @@ import {
 import { droppedClaims, LOCATOR_CALL } from "../design/claims.js";
 import { rangeValuesOwed } from "../design/stated-ranges.js";
 import { citationProblems } from "../design/citations.js";
-import { scenarioProblems } from "../design/scenario.js";
+import { approvedScenarios, scenarioProblems, strayFromApproved } from "../design/scenario.js";
 import { applyEdit, editHits } from "../design/edits.js";
 import { exhaustedTests, MAX_REPAIRS_PER_TEST, quarantinedTitles } from "../triage/quarantine.js";
 import { missingImports, projectConfigText } from "../framework/survey.js";
@@ -100,6 +100,7 @@ export function storyRefusal(
     weakensAQuarantinedTest(call, events, opts.workspaceDir) ??
     editsAPassingTest(call, events, opts.workspaceDir, opts.workItem) ??
     claimNotInDesign(call, events, opts.workspaceDir) ??
+    notAsApproved(call, events, opts.workspaceDir) ??
     repairsExhausted(call, events, opts.workspaceDir) ??
     alreadyRead(call, events) ??
     writesMaskedValue(call, events, opts.workspaceDir) ??
@@ -2563,6 +2564,70 @@ function claimNotInDesign(
     );
   }
   return;
+}
+
+/**
+ * A scenario written to the feature file that lost part of the scenario a
+ * person approved for it (3.1.0, `agent.design_scenarios`).
+ *
+ * The first approval shows each test case as Given / When / Then "as it will
+ * be written". Nothing held the writing to it: run 20261207T231024Z-46030010
+ * (story 211) wrote all four scenarios without their approved Given step, and
+ * twelve tests failed twice for want of opening the page. `claimNotInDesign`
+ * is the nearest rule and could not carry this: it judges one kind of claim
+ * (the address) against the item's expected result, not a scenario against a
+ * scenario.
+ *
+ * Judged per scenario this write adds or changes, and only one that names a
+ * single design item whose approved scenario is known. What counts as lost is
+ * in `strayFromApproved`: rewording a step is allowed, adding one is allowed.
+ */
+function notAsApproved(
+  call: { toolName: string; args: Record<string, unknown> },
+  events: AnyRunEvent[],
+  workspaceDir?: string,
+): string | undefined {
+  if (call.toolName !== "fs.write_file") return;
+  const path = String(call.args["path"] ?? "");
+  if (!/\.feature$/i.test(path)) return;
+  const approved = approvedScenarios(events);
+  if (approved.size === 0) return;
+  const content = lf(String(call.args["content"] ?? ""));
+  const before = lf(lastKnownContent(path, events, workspaceDir) ?? "");
+  const had = new Map(scenarioBlocks(before).map((b) => [b.title, b.body]));
+  const background = backgroundSteps(content);
+  for (const b of scenarioBlocks(content)) {
+    if (had.get(b.title) === b.body) continue; // not this write's
+    const ids = [...new Set([...b.body.matchAll(/@design:(D\d+)/g)].map((m) => m[1] as string))];
+    if (ids.length !== 1) continue;
+    const want = approved.get(ids[0] as string);
+    if (!want) continue;
+    const lost = strayFromApproved(want, [...background, ...b.body.split("\n")]);
+    if (lost.length === 0) continue;
+    return (
+      `"${b.title}" is not the scenario that was approved for ${ids[0]}: ${lost.join("; ")}. ` +
+      "The reviewer approved these steps:\n" +
+      want.steps.map((s) => `    ${s}`).join("\n") +
+      "\nWrite the scenario with every one of them. You may reword a step so that the " +
+      "generator binds it, and you may add a step, but keep each part (Given, When, Then), " +
+      "each check and each quoted value. If the approved scenario is itself wrong, submit the " +
+      "design again with the scenario corrected, so that a person approves the change."
+    );
+  }
+  return;
+}
+
+/** The steps of a feature file's Background, which run before every scenario. */
+function backgroundSteps(feature: string): string[] {
+  const out: string[] = [];
+  let inside = false;
+  for (const raw of feature.split("\n")) {
+    const line = raw.trim();
+    if (/^Background:/.test(line)) inside = true;
+    else if (line.startsWith("@") || /^(Scenario|Rule|Example)/.test(line)) inside = false;
+    else if (inside) out.push(line);
+  }
+  return out;
 }
 
 /**
