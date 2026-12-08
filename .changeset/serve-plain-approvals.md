@@ -1,5 +1,0 @@
----
-"attestqa": minor
----
-
-The web page (`aqa serve`) says in plain words what a run is asking and where it is. In the first user test of 3.0.0 the person approving could not tell what was being asked: an approval showed the tool call (`aqa.test_design(items=[{"id":"D1"…`), and a run in progress showed only its ledger lines. Now an approval names what is asked ("Test cases for your approval (4)", "Run the tests", "Create 3 test cases in Azure DevOps", "File 1 bug in Jira", "Change a locator in pages/home.page.ts") and what approving and denying each do. A test design is shown as its test cases, a tracker write as the text that would be written, a locator repair as the line now and after. The exact request stays on the page, folded, and is still what is approved and recorded. A run shows six steps (read the story, test cases, write the tests, run the tests, report, finished) with one sentence for what is happening now, a table of test results with one row per test and browser, and, when it ends blocked, what its final check found. Nothing is added to the ledger or the approval file.
