@@ -174,6 +174,31 @@ export class HealTools implements ToolClient {
         artefacts: [],
       };
 
+    // A locator that matched SEVERAL elements is not a control to find: every
+    // one of them is on the page. Ranking the page's controls against it
+    // answered "the control may genuinely be absent — say so in the bug" (run
+    // 20261208T010042Z-6e5bb0b1, a product-name locator that matched all six
+    // products). It is the test that has to say which element it means.
+    const several = /strict mode violation[^\n]*resolved to (\d+) elements/i.exec(hit.message);
+    if (several)
+      return {
+        ok: true,
+        result: {
+          test: hit.title,
+          failedSelector: failedSelector || "(not named in the error message)",
+          candidates: [],
+          controlOnPage: false,
+          verdict:
+            `NOT A MISSING CONTROL. The locator matched ${several[1]} elements, and Playwright will ` +
+            "not choose between them (strict mode). This is a TEST defect and there is no bug to " +
+            "file for it: the test must say which element it means, from what its design item " +
+            "expects (the one with a given text, the one inside a given row). There is no other " +
+            "locator to offer in its place.",
+          error: hit.message.slice(0, 600),
+        },
+        artefacts: [],
+      };
+
     // On a long page the snapshot kept with the failure is only its top; the
     // controls of the whole page come with it, and both are ranked.
     const candidates = rankCandidates(

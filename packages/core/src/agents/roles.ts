@@ -242,11 +242,20 @@ function healableFailure(
   // telling it to propose a bug it had no tool for.
   const nothingToHeal = successful(calls, "aqa.heal_locator")
     .filter((c) => controlWasAbsent(c.result))
-    .map((c) => ({
-      test: String(c.args["test"] ?? "").trim(),
-      selector: String(asRecord(c.result)?.["failedSelector"] ?? ""),
-    }))
-    .filter((h) => h.selector !== "" && !h.selector.startsWith("("));
+    .map((c) => {
+      const selector = String(asRecord(c.result)?.["failedSelector"] ?? "");
+      // An answer the healer could tie to no selector ("(not named in the
+      // error message)") stands for the test by name, as a denied repair
+      // without a reading does. Dropped, it left the role with nothing to end
+      // it: run 20261208T010042Z-6e5bb0b1 (story 217) had a second failing
+      // test whose locator matched six elements, the healer said it had no
+      // control to offer, the run stayed in this role, and the defect the
+      // first test had found was never proposed.
+      return {
+        test: String(c.args["test"] ?? "").trim(),
+        selector: selector.startsWith("(") ? "" : selector,
+      };
+    });
 
   // Repairs a reviewer denied (`agent.approve_repairs`). The same ending as
   // the healer's own "not there": the failure stands and goes back to the
@@ -267,7 +276,11 @@ function healableFailure(
       )
     )
       continue;
-    if (nothingToHeal.some((h) => h.test === title.trim() && message.includes(h.selector)))
+    if (
+      nothingToHeal.some(
+        (h) => h.test === title.trim() && (h.selector === "" || message.includes(h.selector)),
+      )
+    )
       continue;
     if (otherStory?.has(title)) continue;
     // The same, for a run that read neither file (an unchanged story, executed
