@@ -87,6 +87,28 @@ describe("shared epic files with Jira stories", () => {
     expect([...storyTestTitles(SPEC, 44)]).toEqual(["Old ADO scenario"]);
   });
 
+  it("names the file for the story itself when no epic is above it (SCRUM-42)", () => {
+    const alone: StoryFacts = {
+      acceptanceCriteria: [],
+      bugs: [],
+      tasks: [],
+      story: { id: "SCRUM-42", title: "Customer looks at one product on its own page" },
+    };
+    expect(epicStem(alone)).toBe("story-scrum-42-customer-looks-at-one-product-on-its-own-page");
+    expect(featurePathFor(alone)).toBe(
+      "features/story-scrum-42-customer-looks-at-one-product-on-its-own-page.feature",
+    );
+    expect(epicStem({ ...alone, story: { id: 217, title: "Product page" } })).toBe(
+      "story-217-product-page",
+    );
+    // An epic, where there is one, still names it.
+    expect(epicStem({ ...alone, epic: { id: "SCRUM-1", title: "Shop" } })).toBe(
+      "epic-scrum-1-shop",
+    );
+    // Nothing read, nothing named.
+    expect(epicStem({ acceptanceCriteria: [], bugs: [], tasks: [] })).toBeUndefined();
+  });
+
   it("names the epic file for a Jira epic in lower case, and an ADO epic as before", () => {
     const jira: StoryFacts = {
       acceptanceCriteria: [],

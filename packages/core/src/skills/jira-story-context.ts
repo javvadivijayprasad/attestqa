@@ -332,7 +332,7 @@ export async function gatherJiraStoryContext(
   if (feature && facts.framework?.exists !== false) {
     out.push(
       "",
-      `THIS EPIC'S TESTS LIVE IN ONE FILE: ${feature} (and the spec bdd2pw generates`,
+      `${facts.epic ? "THIS EPIC'S TESTS LIVE IN ONE FILE" : "THIS STORY HAS NO EPIC ABOVE IT, SO ITS TESTS LIVE IN ONE FILE OF THEIR OWN"}: ${feature} (and the spec bdd2pw generates`,
       `from it, ${specPathFor(facts)}). Tests follow the application, not the backlog:`,
       "everything on these pages belongs together, where a tester can find it. Add YOUR",
       `story's scenarios to that file, each tagged @story:${id} alongside @ac:<n>,`,

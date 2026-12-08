@@ -297,6 +297,19 @@ describe("run 20261208T165746Z (SCRUM-42): a value mentioned is not a value chec
     expect(proposed(142) ?? "").not.toContain("this edit takes");
   });
 
+  it("has a feature file to look for, though the story has no epic above it", async () => {
+    const { storyFacts, featurePathFor, specPathFor } =
+      await import("../src/design/test-design.js");
+    const facts = storyFacts(events);
+    expect(facts?.epic).toBeUndefined();
+    expect(featurePathFor(facts!)).toBe(
+      "features/story-scrum-42-customer-looks-at-one-product-on-its-own-page.feature",
+    );
+    expect(specPathFor(facts!)).toBe(
+      "tests/story-scrum-42-customer-looks-at-one-product-on-its-own-page.spec.ts",
+    );
+  });
+
   it("still refuses the same edit when the check itself loses the value", () => {
     const said =
       proposed(142, (args) => {

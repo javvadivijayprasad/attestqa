@@ -212,7 +212,12 @@ export interface StoryFacts {
  * each.
  */
 export function epicStem(facts: StoryFacts): string | undefined {
-  const e = facts.epic;
+  // A story with no epic above it keeps its tests in a file of its own, named
+  // for the story. With no name at all the route could not see the files an
+  // earlier run had written, and every run on such a story wrote its tests
+  // again (SCRUM-42, runs 20261208T165746Z-495fb1db and 20261208T192203Z-f84e7e3c).
+  const e = facts.epic ?? facts.story;
+  const kind = facts.epic ? "epic" : "story";
   const id = e ? normId(e.id) : undefined;
   if (!e || id === undefined) return undefined;
   const slug = e.title
@@ -221,7 +226,7 @@ export function epicStem(facts: StoryFacts): string | undefined {
     .replace(/^-|-$/g, "")
     .slice(0, 48)
     .replace(/-$/, "");
-  return `epic-${typeof id === "string" ? id.toLowerCase() : id}${slug ? `-${slug}` : ""}`;
+  return `${kind}-${typeof id === "string" ? id.toLowerCase() : id}${slug ? `-${slug}` : ""}`;
 }
 
 /** The one feature file this epic\'s scenarios live in. */

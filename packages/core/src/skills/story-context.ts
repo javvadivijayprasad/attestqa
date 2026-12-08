@@ -419,7 +419,7 @@ export async function gatherStoryContext(
   if (feature && facts.framework?.exists !== false) {
     out.push(
       "",
-      `THIS EPIC'S TESTS LIVE IN ONE FILE: ${feature} (and the spec bdd2pw generates`,
+      `${facts.epic ? "THIS EPIC'S TESTS LIVE IN ONE FILE" : "THIS STORY HAS NO EPIC ABOVE IT, SO ITS TESTS LIVE IN ONE FILE OF THEIR OWN"}: ${feature} (and the spec bdd2pw generates`,
       `from it, ${specPathFor(facts)}). Tests follow the application, not the backlog:`,
       "login, logout and everything else on these pages belong together, where a tester",
       "can find them. Add YOUR story's scenarios to that file, each tagged",
