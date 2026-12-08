@@ -363,12 +363,16 @@ export async function gatherStoryContext(
     // Every bug, provenance recorded, for the rules only — never for the prompt.
     // `duplicateBug` needs to know what this runtime already filed; the model
     // must not, or it reads its own guesses back as requirements.
+    // The story's own child links say which of the project's bugs are about it, as
+    // a Jira story's links do. A bug this runtime files is made a child of its story.
+    const childOfStory = new Set(rel.children.map((n) => String(n)));
     facts.filedBugs = bugs.map((x) => ({
       id: Number(x.id),
       state: x.state,
       title: x.title,
       agent: isAgentBug(x.tags, x.repro),
       ...(x.text ? { text: x.text } : {}),
+      ...(childOfStory.has(String(x.id)) ? { linked: true } : {}),
     }));
     summary["openBugsExcluded"] = bugs.length - humanBugs.length;
     out.push(

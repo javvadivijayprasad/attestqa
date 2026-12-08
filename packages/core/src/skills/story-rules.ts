@@ -20,7 +20,7 @@ import {
   openBugAbout,
   ownTestTitles,
 } from "../triage/settle.js";
-import { droppedClaims, LOCATOR_CALL } from "../design/claims.js";
+import { droppedClaims, LOCATOR_CALL, sameClaimOnARelative } from "../design/claims.js";
 import { rangeValuesOwed } from "../design/stated-ranges.js";
 import { citationProblems } from "../design/citations.js";
 import {
@@ -2088,7 +2088,13 @@ function writeOnExecutePath(
   const replacements = removedLines(after, before).filter(isAssertion);
   const unrepairable = gone.filter((l) => {
     if (isAssertion(l)) {
-      const i = replacements.findIndex((r) => claimOf(r) === claimOf(l) && namesTheSame(l, r));
+      // The same check on the same locator made narrower is a repair too: a locator
+      // that matched six elements (20261208T014225Z-0203cb53, story 217) is
+      // repaired by `.filter(…)` or `.first()` on it, and that was refused here
+      // because the line no longer read the same with its locators set aside.
+      const i = replacements.findIndex(
+        (r) => namesTheSame(l, r) && (claimOf(r) === claimOf(l) || sameClaimOnARelative(l, r)),
+      );
       if (i < 0) return true;
       replacements.splice(i, 1);
       return false;
@@ -2106,6 +2112,11 @@ function writeOnExecutePath(
       .join("\n") +
     "\nAn assertion may move to another locator only if it still names the same text, label " +
     "or name: looking for something else is a different assertion, however the element is found." +
+    // 20261208T014225Z-0203cb53 (story 217): told only what it may not do, the
+    // agent that had the right repair in reach (a locator that matched six
+    // elements) changed the check with it, was refused once and stopped.
+    "\nTo repair where an assertion looks, change only the locator inside expect( … ) and keep " +
+    "what follows it, the check and its value, exactly as it is; then the write is a repair." +
     "\nA test may be strengthened; it may not be softened. If a test asserts the wrong thing, " +
     "that is a conversation with the product owner and not an edit: leave it red and report it. " +
     "If a test is genuinely missing, say so and stop — writing one is authoring, and authoring " +

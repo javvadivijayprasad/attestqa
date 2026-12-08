@@ -165,6 +165,40 @@ describe("an assertion moved to another locator, on the execute path", () => {
   });
 });
 
+describe("a locator that matched several elements, on the execute path", () => {
+  // Run 20261208T014225Z-0203cb53 (story 217), event 69: the product name is
+  // read from a locator that matches all six names on the product list.
+  const WAS =
+    '      await expect(page.locator(\'[data-test="inventory-item-name"]\')).toHaveText("Sauce Labs Backpack");';
+  const spec = SPEC.replace(OLD, WAS);
+  const events = () => [routeB(), ...readSpec(spec), ...redSuite()];
+  const narrowed = (check: string) =>
+    '      await expect(page.locator(\'[data-test="inventory-item-name"]\').filter({ hasText: "Sauce Labs Backpack" }))' +
+    check;
+
+  it("is repaired by the same check on the same locator made narrower", () => {
+    expect(SPEC).toContain(OLD);
+    for (const next of [
+      narrowed('.toHaveText("Sauce Labs Backpack");'),
+      WAS.replace("'))", "').first())"),
+    ])
+      expect(storyRefusal(edit(WAS, next), events())).toBeUndefined();
+  });
+
+  it("is not repaired by changing the check with it, and the refusal says what a repair is", () => {
+    const reason = storyRefusal(edit(WAS, narrowed(".toBeVisible();")), events());
+    expect(reason).toContain("takes away 1 line(s)");
+    expect(reason).toContain(
+      "change only the locator inside expect( … ) and keep what follows it, the check and its value",
+    );
+  });
+
+  it("is not repaired by a locator that reaches for something else as well", () => {
+    const wider = WAS.replace("'))", '\').or(page.getByRole("banner")))');
+    expect(storyRefusal(edit(WAS, wider), events())).toContain("takes away 1 line(s)");
+  });
+});
+
 describe("a multi-line edit of a file with CRLF line endings", () => {
   const dir = mkdtempSync(join(tmpdir(), "aqa-crlf-"));
   mkdirSync(join(dir, "tests"));

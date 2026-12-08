@@ -272,6 +272,23 @@ describe("gatherStoryContext — stage 1, done by the runtime", () => {
     expect(f.tasks.length).toBeGreaterThan(0);
   });
 
+  it("marks an open bug that is a child of the story as linked to it", async () => {
+    // Run 20261208T014225Z-0203cb53 (story 217): bug #221, filed by the run
+    // before as a child of the story, was not known to be about the story, so
+    // its failing test was "failing with no bug" and the run ended blocked.
+    const { read } = fakeRead({
+      "get:1": {
+        ...STORY,
+        relations: [...STORY.relations, rel("System.LinkTypes.Hierarchy-Forward", 58)],
+      },
+      "get_batch:[45,47,58]": TASKS,
+    });
+    const d = await gatherStoryContext(read, { workItem: "1" });
+    const filed = (d.facts as { filedBugs: Array<{ id: number; linked?: boolean }> }).filedBugs;
+    expect(filed.filter((b) => b.linked).map((b) => b.id)).toEqual([58]);
+    expect(filed.length).toBe(4);
+  });
+
   it("gives each open bug its state and what that state asks for", async () => {
     const { read } = fakeRead();
     const d = await gatherStoryContext(read, { workItem: "1" });
