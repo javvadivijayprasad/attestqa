@@ -291,9 +291,13 @@ export async function gatherJiraStoryContext(
     summary["openBugsRead"] = humanBugs.length;
     summary["openBugsExcluded"] = open.length - humanBugs.length;
     facts.bugs = humanBugs.map((x) => ({ id: x.id, state: x.state, title: x.title }));
-    // The story's own links say which of the project's bugs are about it.
+    // The story's own links say which of the project's bugs are about it, and so
+    // do its sub-tasks: with `agent.bug_as: subtask` a bug is filed under its
+    // story and has no link. Run 20261208T203213Z-923fee67: SCRUM-44, the open
+    // sub-task bug for AC-2, was not counted, and the run ended on
+    // `suite-not-green` for the one failure that bug covers.
     const linkedToStory = new Set(
-      asArray(s["links"])
+      [...asArray(s["links"]), ...asArray(s["subtasks"])]
         .map((l) => str(asRecord(l)?.["key"]))
         .filter(Boolean),
     );

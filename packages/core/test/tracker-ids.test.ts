@@ -254,6 +254,32 @@ describe("gatherJiraStoryContext", () => {
     expect((h.facts as StoryFacts).ownBug).toBeUndefined();
   });
 
+  it("knows an open bug filed as a sub-task of the story is about it (20261208T203213Z)", async () => {
+    const base = fakeJira();
+    const story = (await base.read("jira.get_issue", { key: "SHOP-12" })).result as Record<
+      string,
+      unknown
+    >;
+    const withBug = fakeJira({
+      "SHOP-12": {
+        ...story,
+        subtasks: [
+          { key: "SHOP-13", summary: "Store card token", status: "Done" },
+          { key: "SHOP-22", summary: "Pay fails", status: "To Do" },
+        ],
+      },
+    });
+    const d = await gatherJiraStoryContext(withBug.read, { workItem: "SHOP-12" });
+    const filed = (d.facts as StoryFacts).filedBugs ?? [];
+    expect(filed.find((b) => b.id === "SHOP-22")).toMatchObject({ agent: true, linked: true });
+    // A bug of the project that is not under the story is not said to be about it.
+    expect(filed.find((b) => b.id === "SHOP-20")?.linked).toBeUndefined();
+    const plain = await gatherJiraStoryContext(base.read, { workItem: "SHOP-12" });
+    expect(
+      ((plain.facts as StoryFacts).filedBugs ?? []).find((b) => b.id === "SHOP-22")?.linked,
+    ).toBeUndefined();
+  });
+
   it("reads the QA sub-task this runtime keeps as that, not as a story (20261208T173113Z)", async () => {
     const qa = (over: Record<string, unknown>) => ({
       "SCRUM-43": {
