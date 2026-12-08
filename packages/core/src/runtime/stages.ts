@@ -126,7 +126,8 @@ export class StageTracker {
           );
           break;
         }
-        start("design");
+        // A run the route stopped (P0) designs nothing: no stage starts.
+        if (this.route !== "P0") start("design");
         break;
       }
       case "approval_requested": {
@@ -315,9 +316,11 @@ export class StageTracker {
         if (this.started.has("execution")) finish("execution");
         if (this.started.has("healing")) finish("healing");
         if (this.started.has("analysis")) finish("analysis", `last result — ${this.analysis}`);
-        if (!this.started.has("defects"))
-          out.push(`== ${LABEL.defects}: none — no failure was put forward as a defect`);
-        else finish("defects");
+        if (!this.started.has("defects")) {
+          // Nothing ran in a run the route stopped, so there was nothing to put forward.
+          if (this.route !== "P0")
+            out.push(`== ${LABEL.defects}: none — no failure was put forward as a defect`);
+        } else finish("defects");
         const res = this.lastFull ?? this.lastAny;
         out.push("== Report");
         if (res) {

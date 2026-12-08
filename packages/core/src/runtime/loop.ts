@@ -1088,7 +1088,8 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
           workspaceDir: deps.workspaceDir,
         });
         ledger.append("verify", verdict, clock.now());
-        if (verdict.done) return finish("done", decision.note ?? "goal verified");
+        if (verdict.done)
+          return finish("done", closingWords(decision.note ?? "") || "goal verified");
         if (retriedAfterGaps)
           return finish(
             "blocked",
@@ -1659,4 +1660,17 @@ export function withRuntimeArgs(
     toolName: proposed.toolName,
     args: { ...(tool.defaultArgs ?? {}), ...proposed.args, ...(tool.pinnedArgs ?? {}) },
   };
+}
+
+/**
+ * A run's closing summary, without the words a model says to itself before it:
+ * "No further tool calls." (run 20261208T162208Z-dd6ddce6) and "Stopping here."
+ * (20261208T205006Z-b64f5142) opened the summary a person reads on the run's
+ * page and in the tracker. Only those openings are taken off; the rest is the
+ * model's own account, unchanged.
+ */
+export function closingWords(note: string): string {
+  return note
+    .replace(/^\s*(?:(?:no further tool calls(?: are needed)?|stopping here)\s*[.:!]\s*)+/i, "")
+    .trim();
 }
