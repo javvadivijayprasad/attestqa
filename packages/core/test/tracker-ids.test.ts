@@ -232,6 +232,31 @@ describe("gatherJiraStoryContext", () => {
     expect((h.facts as StoryFacts).ownBug).toBeUndefined();
   });
 
+  it("reads the QA sub-task this runtime keeps as that, not as a story (20261208T173113Z)", async () => {
+    const qa = (over: Record<string, unknown>) => ({
+      "SCRUM-43": {
+        key: "SCRUM-43",
+        summary:
+          "QA (attestqa): tests for SCRUM-42 — Customer looks at one product on its own page",
+        type: "Subtask",
+        status: "To Do",
+        labels: ["agentic-qa", "attestqa-qa"],
+        parent: "SCRUM-42",
+        ...over,
+      },
+    });
+    const kept = fakeJira(qa({}));
+    const d = await gatherJiraStoryContext(kept.read, { workItem: "SCRUM-43" });
+    expect((d.facts as StoryFacts).ownBug).toEqual({ story: "SCRUM-42", record: "qa" });
+    expect(d.text).toContain("SCRUM-43 is the QA sub-task this runtime keeps for a story");
+    // Nothing more is read: not the parent, not the comments, not the bugs.
+    expect(kept.calls).toHaveLength(1);
+    // Known by its summary where the label was taken off.
+    const bare = fakeJira(qa({ labels: [] }));
+    const b = await gatherJiraStoryContext(bare.read, { workItem: "SCRUM-43" });
+    expect((b.facts as StoryFacts).ownBug).toEqual({ story: "SCRUM-42", record: "qa" });
+  });
+
   it("records a hash of the story's wording, like an Azure DevOps story", async () => {
     const story = (ac: string) => ({
       key: "SHOP-12",

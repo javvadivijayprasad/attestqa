@@ -185,8 +185,15 @@ export interface StoryFacts {
    * filed in an earlier run. `story` is the story it was filed under, when the
    * tracker says. A bug's text is what the application does wrong; designed
    * from, that becomes the expected result (20261208T020856Z-09660dbf).
+   *
+   * `record: "qa"`: it is the QA sub-task this runtime keeps under a Jira story
+   * (the test cases and each run's results), which is no more a story than a
+   * bug is. Run 20261208T173113Z-c7197592 was started on SCRUM-43, the QA
+   * sub-task of SCRUM-42: it designed "Story ..." tests from the parent's
+   * text beside the parent's own, and Jira refused both the bug and the record
+   * because a sub-task cannot have sub-tasks.
    */
-  ownBug?: { story?: TrackerId };
+  ownBug?: { story?: TrackerId; record?: "qa" };
   /** The epic the story sits under — which is what the spec file is named for. */
   epic?: { id: TrackerId; title: string };
   /** Stage 0: the framework already in the repository, whose layout the run conforms to. */
@@ -706,10 +713,12 @@ export function factsFrom(raw: unknown): StoryFacts | undefined {
     ...(asRecord(f["story"]) ? { story: asStub(f["story"]) } : {}),
     ...(asRecord(f["ownBug"])
       ? {
-          ownBug:
-            asRecord(f["ownBug"])?.["story"] === undefined
+          ownBug: {
+            ...(asRecord(f["ownBug"])?.["story"] === undefined
               ? {}
-              : { story: idOf(asRecord(f["ownBug"])?.["story"]) },
+              : { story: idOf(asRecord(f["ownBug"])?.["story"]) }),
+            ...(asRecord(f["ownBug"])?.["record"] === "qa" ? { record: "qa" as const } : {}),
+          },
         }
       : {}),
     ...(asRecord(f["epic"]) ? { epic: asStub(f["epic"]) } : {}),

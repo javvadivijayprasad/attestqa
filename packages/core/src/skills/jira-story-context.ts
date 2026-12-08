@@ -1,7 +1,7 @@
 import type { PreflightDigest, PreflightRead } from "../types.js";
 import { asArray, asRecord } from "../verify/evidence.js";
 import { JIRA_SUBTASK_BUG_LABEL, jiraBugsJql } from "../governance/bug-view.js";
-import { QA_SUMMARY_PREFIX } from "../report/qa-record.js";
+import { QA_LABEL, QA_SUMMARY_PREFIX } from "../report/qa-record.js";
 import { featurePathFor, specPathFor, type StoryFacts } from "../design/test-design.js";
 import { storyTextHash } from "../design/fingerprint.js";
 import { KNOWN_BROKEN_STATE, normId, type TrackerId } from "../design/ids.js";
@@ -113,8 +113,19 @@ export async function gatherJiraStoryContext(
   summary["storyRead"] = 1;
   facts.story = { id, title: str(s["summary"]) };
   out.push(`STORY ${id} [${str(s["type"])}, ${str(s["status"])}] ${str(s["summary"])}`);
-  // A bug this runtime filed is not a story to design from (story-context.ts).
   const labels = asArray(s["labels"]).map(String);
+  // Nor is the QA sub-task this runtime keeps under a story: its text is the
+  // story's test cases, and Jira lets nothing be filed under a sub-task.
+  if (labels.includes(QA_LABEL) || str(s["summary"]).startsWith(QA_SUMMARY_PREFIX)) {
+    const parent = normId(s["parent"]);
+    facts.ownBug = { ...(parent === undefined ? {} : { story: parent }), record: "qa" };
+    out.push(
+      `${id} is the QA sub-task this runtime keeps for a story, not a story` +
+        (parent === undefined ? "." : `; it belongs to ${String(parent)}.`),
+    );
+    return { toolName: "aqa.story_context", text: out.join("\n"), summary, facts };
+  }
+  // A bug this runtime filed is not a story to design from (story-context.ts).
   if (
     labels.includes(JIRA_SUBTASK_BUG_LABEL) ||
     (/bug/i.test(str(s["type"])) && isAgentBug(labels.join(";"), str(s["summary"])))

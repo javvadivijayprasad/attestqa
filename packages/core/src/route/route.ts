@@ -98,6 +98,20 @@ export function chooseRoute(input: RouteInput): RouteDecision {
   if (facts?.ownBug) {
     const item = String(facts.story?.id ?? "this item");
     const of = facts.ownBug.story;
+    if (facts.ownBug.record === "qa")
+      return {
+        path: "P0",
+        because: { ownRecord: "qa", ...(of !== undefined ? { story: of } : {}) },
+        reason: "the item is the QA sub-task this tool keeps, not a story",
+        deny: [],
+        stop:
+          `${item} is the QA sub-task attestqa keeps for a story: it holds that story's test ` +
+          "cases and the results of each run. It is not a story, and Jira lets nothing be filed " +
+          "under a sub-task. " +
+          (of !== undefined
+            ? `It belongs to ${String(of)}: start the run on ${String(of)} instead.`
+            : "Start the run on the story it belongs to instead."),
+      };
     return {
       path: "P0",
       because: { ownBug: true, ...(of !== undefined ? { story: of } : {}) },

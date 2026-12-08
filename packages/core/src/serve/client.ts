@@ -371,7 +371,9 @@ export const CLIENT_SCRIPT = String.raw`
             aboutStory(s);
             add(found, [
               h("p", null, h("b", { text: s.id + " · " + s.title }), "  ", s.state ? h("span", { class: "status", text: s.state }) : null, "  ", h("span", { class: "muted", text: [s.type, s.tracker].filter(Boolean).join(" · ") })),
-              /bug/i.test(String(s.type || ""))
+              /^QA \(attestqa\): tests for/.test(String(s.title || ""))
+                ? message("This is the QA sub-task attestqa keeps for a story: it holds that story's test cases and results. Start the run on the story it sits under, not on this.", "bad")
+                : /bug/i.test(String(s.type || ""))
                 ? message("This is a bug, not a story. A run writes tests from what a story requires. If attestqa filed this bug, start the run on the story it was filed for.", "bad")
                 : null,
               s.criteria
