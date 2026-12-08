@@ -289,6 +289,31 @@ describe("gatherStoryContext — stage 1, done by the runtime", () => {
     expect(filed.length).toBe(4);
   });
 
+  it("reads a bug this runtime filed as that, not as a story without criteria", async () => {
+    const bug = (tags: string, type = "Bug") => ({
+      id: 1,
+      fields: {
+        "System.WorkItemType": type,
+        "System.State": "New",
+        "System.Title": 'AC-2: shows "Remove" instead of "Remove from cart"',
+        "System.Tags": tags,
+        "Microsoft.VSTS.TCM.ReproSteps": "<div>ACTUAL: the button reads Remove</div>",
+      },
+      relations: [rel("System.LinkTypes.Hierarchy-Reverse", 42)],
+    });
+    const mine = fakeRead({ "get:1": bug("agentic-qa") });
+    const d = await gatherStoryContext(mine.read, { workItem: "1" });
+    expect((d.facts as StoryFacts).ownBug).toEqual({ story: 42 });
+    expect(d.text).toContain("AB#1 is a bug this runtime filed in an earlier run, not a story");
+    // Nothing else is read: the run stops at its route.
+    expect(mine.asked).toHaveLength(1);
+    // A bug a person filed is theirs to run on.
+    const theirs = fakeRead({ "get:1": bug("") });
+    const h = await gatherStoryContext(theirs.read, { workItem: "1" });
+    expect((h.facts as StoryFacts).ownBug).toBeUndefined();
+    expect(theirs.asked.length).toBeGreaterThan(1);
+  });
+
   it("gives each open bug its state and what that state asks for", async () => {
     const { read } = fakeRead();
     const d = await gatherStoryContext(read, { workItem: "1" });

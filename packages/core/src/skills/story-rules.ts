@@ -2093,7 +2093,10 @@ function writeOnExecutePath(
       // repaired by `.filter(…)` or `.first()` on it, and that was refused here
       // because the line no longer read the same with its locators set aside.
       const i = replacements.findIndex(
-        (r) => namesTheSame(l, r) && (claimOf(r) === claimOf(l) || sameClaimOnARelative(l, r)),
+        (r) =>
+          namesTheSame(l, r) &&
+          !pickedByItsAnswer(l, r) &&
+          (claimOf(r) === claimOf(l) || sameClaimOnARelative(l, r)),
       );
       if (i < 0) return true;
       replacements.splice(i, 1);
@@ -2116,7 +2119,9 @@ function writeOnExecutePath(
     // agent that had the right repair in reach (a locator that matched six
     // elements) changed the check with it, was refused once and stopped.
     "\nTo repair where an assertion looks, change only the locator inside expect( … ) and keep " +
-    "what follows it, the check and its value, exactly as it is; then the write is a repair." +
+    "what follows it, the check and its value, exactly as it is; then the write is a repair. " +
+    "Do not pick the element by the value the check then reads (a hasText or name equal to it): " +
+    "that passes on any page where the text is. Pick it by where it is, or name the one element." +
     "\nA test may be strengthened; it may not be softened. If a test asserts the wrong thing, " +
     "that is a conversation with the product owner and not an edit: leave it red and report it. " +
     "If a test is genuinely missing, say so and stop — writing one is authoring, and authoring " +
@@ -2171,6 +2176,28 @@ function claimOf(line: string): string {
  */
 const NAMED_IN_LOCATOR =
   /\bgetBy(?:Text|Label|Placeholder|AltText|Title)\(\s*(["'`])((?:\\.|(?!\1).)*)\1|\b(?:name|hasText)\s*:\s*(["'`])((?:\\.|(?!\3).)*)\3/g;
+
+/**
+ * The new locator picks the element by the very value the check then reads.
+ *
+ * Run 20261208T121108Z-e14c92bd (story 217): a locator that matched six product
+ * names was repaired to `.filter({ hasText: "Sauce Labs Backpack" })` under
+ * `.toHaveText("Sauce Labs Backpack")`. The check then holds wherever that text
+ * is, and the step it was the proof of ("the product page is open") was true
+ * on the product list as well. Only a value the old line did not already name.
+ */
+function pickedByItsAnswer(line: string, next: string): boolean {
+  const m = /\.(?:not\s*\.\s*)?to[A-Z]\w*\s*\(/.exec(next);
+  if (!m) return false;
+  const flat = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const names = (x: string) =>
+    [...x.matchAll(NAMED_IN_LOCATOR)].map((n) => flat(n[2] ?? n[4] ?? "")).filter(Boolean);
+  const had = new Set(names(line));
+  const read = [...next.slice(m.index).matchAll(/(["'`])((?:\\.|(?!\1).)*)\1/g)]
+    .map((q) => flat(q[2] ?? ""))
+    .filter(Boolean);
+  return names(next.slice(0, m.index)).some((n) => !had.has(n) && read.some((v) => v.includes(n)));
+}
 
 /** Whether `next` still names everything `line` named (letters and digits; case and punctuation aside). */
 function namesTheSame(line: string, next: string): boolean {

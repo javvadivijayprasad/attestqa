@@ -180,6 +180,13 @@ export interface StoryFacts {
   tasks: TrackerId[];
   /** The story itself: tests this run adds are tagged with its id. */
   story?: { id: TrackerId; title: string };
+  /**
+   * The item the run was started on is not a story: it is a bug this runtime
+   * filed in an earlier run. `story` is the story it was filed under, when the
+   * tracker says. A bug's text is what the application does wrong; designed
+   * from, that becomes the expected result (20261208T020856Z-09660dbf).
+   */
+  ownBug?: { story?: TrackerId };
   /** The epic the story sits under — which is what the spec file is named for. */
   epic?: { id: TrackerId; title: string };
   /** Stage 0: the framework already in the repository, whose layout the run conforms to. */
@@ -697,6 +704,14 @@ export function factsFrom(raw: unknown): StoryFacts | undefined {
     }),
     tasks: asArray(f["tasks"]).map(idOf),
     ...(asRecord(f["story"]) ? { story: asStub(f["story"]) } : {}),
+    ...(asRecord(f["ownBug"])
+      ? {
+          ownBug:
+            asRecord(f["ownBug"])?.["story"] === undefined
+              ? {}
+              : { story: idOf(asRecord(f["ownBug"])?.["story"]) },
+        }
+      : {}),
     ...(asRecord(f["epic"]) ? { epic: asStub(f["epic"]) } : {}),
     ...(asRecord(f["framework"]) ? { framework: f["framework"] as FrameworkProfile } : {}),
   };

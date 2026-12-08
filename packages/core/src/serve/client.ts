@@ -371,6 +371,9 @@ export const CLIENT_SCRIPT = String.raw`
             aboutStory(s);
             add(found, [
               h("p", null, h("b", { text: s.id + " · " + s.title }), "  ", s.state ? h("span", { class: "status", text: s.state }) : null, "  ", h("span", { class: "muted", text: [s.type, s.tracker].filter(Boolean).join(" · ") })),
+              /bug/i.test(String(s.type || ""))
+                ? message("This is a bug, not a story. A run writes tests from what a story requires. If attestqa filed this bug, start the run on the story it was filed for.", "bad")
+                : null,
               s.criteria
                 ? [h("p", { class: "label", text: "Acceptance criteria" }), h("pre", { class: "prose", text: s.criteria })]
                 : h("p", { class: "muted", text: "The tracker holds no acceptance criteria for this story in the field attestqa reads. A run will say so too." }),

@@ -1,6 +1,6 @@
 import type { PreflightDigest, PreflightRead } from "../types.js";
 import { asArray, asRecord } from "../verify/evidence.js";
-import { jiraBugsJql } from "../governance/bug-view.js";
+import { JIRA_SUBTASK_BUG_LABEL, jiraBugsJql } from "../governance/bug-view.js";
 import { QA_SUMMARY_PREFIX } from "../report/qa-record.js";
 import { featurePathFor, specPathFor, type StoryFacts } from "../design/test-design.js";
 import { storyTextHash } from "../design/fingerprint.js";
@@ -113,6 +113,20 @@ export async function gatherJiraStoryContext(
   summary["storyRead"] = 1;
   facts.story = { id, title: str(s["summary"]) };
   out.push(`STORY ${id} [${str(s["type"])}, ${str(s["status"])}] ${str(s["summary"])}`);
+  // A bug this runtime filed is not a story to design from (story-context.ts).
+  const labels = asArray(s["labels"]).map(String);
+  if (
+    labels.includes(JIRA_SUBTASK_BUG_LABEL) ||
+    (/bug/i.test(str(s["type"])) && isAgentBug(labels.join(";"), str(s["summary"])))
+  ) {
+    const parent = normId(s["parent"]) ?? normId(asRecord(asArray(s["links"])[0])?.["key"]);
+    facts.ownBug = parent === undefined ? {} : { story: parent };
+    out.push(
+      `${id} is a bug this runtime filed in an earlier run, not a story` +
+        (parent === undefined ? "." : `; it was filed for ${String(parent)}.`),
+    );
+    return { toolName: "aqa.story_context", text: out.join("\n"), summary, facts };
+  }
   const ac = clean(s["acceptanceCriteria"], 4000);
   if (ac) out.push("Acceptance criteria:", indent(ac));
   else

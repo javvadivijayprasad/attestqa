@@ -204,6 +204,34 @@ describe("gatherJiraStoryContext", () => {
     ).toBe('project = SHOP AND (issuetype = Bug OR labels = "attestqa-bug") ORDER BY updated DESC');
   });
 
+  it("reads a bug this runtime filed as that, not as a story", async () => {
+    const filed = (over: Record<string, unknown>) => ({
+      "SHOP-12": {
+        key: "SHOP-12",
+        summary: "Pay fails with a saved card",
+        type: "Bug",
+        status: "To Do",
+        labels: ["agentic-qa"],
+        links: [{ key: "SHOP-7" }],
+        ...over,
+      },
+    });
+    const linked = fakeJira(filed({}));
+    const d = await gatherJiraStoryContext(linked.read, { workItem: "SHOP-12" });
+    expect((d.facts as StoryFacts).ownBug).toEqual({ story: "SHOP-7" });
+    expect(linked.calls).toHaveLength(1);
+    // Filed as a sub-task of its story (agent.bug_as: subtask).
+    const sub = fakeJira(
+      filed({ type: "Sub-task", labels: ["attestqa-bug"], parent: "SHOP-9", links: [] }),
+    );
+    const s = await gatherJiraStoryContext(sub.read, { workItem: "SHOP-12" });
+    expect((s.facts as StoryFacts).ownBug).toEqual({ story: "SHOP-9" });
+    // A bug a person filed is theirs to run on.
+    const theirs = fakeJira(filed({ labels: [] }));
+    const h = await gatherJiraStoryContext(theirs.read, { workItem: "SHOP-12" });
+    expect((h.facts as StoryFacts).ownBug).toBeUndefined();
+  });
+
   it("records a hash of the story's wording, like an Azure DevOps story", async () => {
     const story = (ac: string) => ({
       key: "SHOP-12",

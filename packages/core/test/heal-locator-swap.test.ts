@@ -179,10 +179,36 @@ describe("a locator that matched several elements, on the execute path", () => {
   it("is repaired by the same check on the same locator made narrower", () => {
     expect(SPEC).toContain(OLD);
     for (const next of [
-      narrowed('.toHaveText("Sauce Labs Backpack");'),
       WAS.replace("'))", "').first())"),
+      WAS.replace("page.locator(", 'page.getByTestId("product-detail").locator('),
     ])
       expect(storyRefusal(edit(WAS, next), events())).toBeUndefined();
+  });
+
+  it("is not repaired by picking the element by the value the check then reads", () => {
+    // Run 20261208T121108Z-e14c92bd: accepted, and "the product page is open"
+    // was then true on the product list as well.
+    for (const next of [
+      narrowed('.toHaveText("Sauce Labs Backpack");'),
+      WAS.replace("'))", '\', { hasText: "Sauce Labs Backpack" }))'),
+    ]) {
+      const reason = storyRefusal(edit(WAS, next), events());
+      expect(reason).toContain("takes away 1 line(s)");
+      expect(reason).toContain("Do not pick the element by the value the check then reads");
+    }
+    // A filter by something the check does not read is a narrowing like any other.
+    expect(
+      storyRefusal(
+        edit(WAS, WAS.replace("'))", '\').filter({ hasText: "Sauce Labs" }).first())')),
+        events(),
+      ),
+    ).toContain("takes away 1 line(s)");
+    expect(
+      storyRefusal(
+        edit(WAS, WAS.replace("'))", '\').filter({ has: page.getByRole("img") }))')),
+        events(),
+      ),
+    ).toBeUndefined();
   });
 
   it("is not repaired by changing the check with it, and the refusal says what a repair is", () => {

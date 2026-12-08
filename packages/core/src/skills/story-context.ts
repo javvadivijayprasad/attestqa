@@ -104,6 +104,20 @@ export async function gatherStoryContext(
       sf["System.Title"],
     )}`,
   );
+  // A bug this runtime filed is not a story to design from. Nothing more is
+  // read: the route stops the run before the model has a turn.
+  if (
+    /^bug$/i.test(str(sf["System.WorkItemType"])) &&
+    isAgentBug(str(sf["System.Tags"]), clean(sf["Microsoft.VSTS.TCM.ReproSteps"], REPRO_CHARS))
+  ) {
+    const parent = relations(s).parent;
+    facts.ownBug = parent === undefined ? {} : { story: parent };
+    out.push(
+      `AB#${id} is a bug this runtime filed in an earlier run, not a story` +
+        (parent === undefined ? "." : `; it was filed under #${parent}.`),
+    );
+    return { toolName: "aqa.story_context", text: out.join("\n"), summary, facts };
+  }
   const ac = clean(sf["Microsoft.VSTS.Common.AcceptanceCriteria"], 4000);
   if (ac) out.push("Acceptance criteria:", indent(ac));
   else
