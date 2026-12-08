@@ -392,15 +392,16 @@ ${design}2. ONE FEATURE FILE PER EPIC — ADD TO IT, DO NOT REPLACE IT.
    First, credentials. A .feature file has no access to the environment, so a
    step like:
 
-     WRONG   When I find the Email field and enter "[AQA_APP_USER]"
+     When I find the Email field and enter "AQA_APP_USER"
 
-   binds cleanly and then types the sixteen literal characters "[AQA_APP_USER]"
-   into the field. Write the credential steps with a placeholder name you will
-   recognise, expect them to land as bound steps typing the wrong thing, and
-   fix those two lines in the generated spec in step 4 to read
-   process.env["AQA_APP_USER"] and process.env["AQA_APP_PASS"]. That is the one
-   sanctioned edit to a step bdd2pw bound, and it is an edit to the VALUE only,
-   never to the locator.
+   binds cleanly and would type the twelve letters of the name into the field.
+   Write a credential step with exactly the variable's name as its value,
+   "AQA_APP_USER" or "AQA_APP_PASS", and nothing else in the quotes. When the
+   spec is generated, the runtime changes those steps to read
+   process.env["AQA_APP_USER"] and process.env["AQA_APP_PASS"], and the
+   scaffold result says how many it changed. Any other placeholder is typed as
+   it stands; if you find one in the generated spec, correct that VALUE to the
+   process.env read, never the locator.
 
    Second, layer. These are HTTP rules:
 

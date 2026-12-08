@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ToolClient, ToolDescriptor, ToolResult } from "../../runtime/tools.js";
 import { FsTools } from "./fs.js";
@@ -89,6 +89,49 @@ function changedSince(workspace: string, repo: string, before: Map<string, strin
   const out: string[] = [];
   for (const [path, stamp] of now) if (before.get(path) !== stamp) out.push(path);
   return out;
+}
+
+/**
+ * A generated step that types a credential's NAME is made to type its value.
+ *
+ * A feature file cannot read the environment, so a sign-in step carries the
+ * name: `enter "AQA_APP_PASS"`. bdd2pw binds it and writes
+ * `fill("AQA_APP_PASS")`, which types those twelve letters. The skill told the
+ * agent to correct the two lines afterwards; run 20261207T231024Z-46030010
+ * (story 211) did not until the suite had failed twice with the name typed as
+ * the password. It is a fixed, mechanical change to the VALUE of a typing
+ * call, so the runtime makes it when the spec is generated: the name, with or
+ * without brackets, as the whole argument of fill / type / pressSequentially
+ * becomes a read of that variable. Nothing else in the file is touched.
+ */
+const TYPED_CREDENTIAL =
+  /\.(fill|type|pressSequentially)\(\s*(["'`])\[?(AQA_APP_USER|AQA_APP_PASS)\]?\2/g;
+
+export function credentialsFromEnv(text: string): { text: string; replaced: number } {
+  let replaced = 0;
+  const out = text.replace(TYPED_CREDENTIAL, (_all, call: string, _q: string, name: string) => {
+    replaced++;
+    return `.${call}(process.env["${name}"] ?? ""`;
+  });
+  return { text: out, replaced };
+}
+
+/** Applies `credentialsFromEnv` to the generated code files; how many values were changed. */
+function credentialsInFiles(workspace: string, files: string[]): number {
+  let n = 0;
+  for (const f of files) {
+    if (!/\.[cm]?[jt]s$/.test(f)) continue;
+    try {
+      const full = join(workspace, f);
+      const r = credentialsFromEnv(readFileSync(full, "utf8"));
+      if (r.replaced === 0) continue;
+      writeFileSync(full, r.text);
+      n += r.replaced;
+    } catch {
+      // A file that cannot be read is left as the generator wrote it.
+    }
+  }
+  return n;
 }
 
 /** Characters that mean something to a command interpreter. */
@@ -258,6 +301,13 @@ export class Bdd2PwTools implements ToolClient {
     // decide whether the feature file is ready instead of discovering 42 TODOs
     // in a generated spec afterwards (20260925T151945Z).
     const unbound = unboundSteps(r.stdout || r.stderr);
+    const credentials =
+      name === "scaffold" && repo
+        ? credentialsInFiles(
+            this.workspace,
+            changedSince(this.workspace, repo, before ?? new Map()),
+          )
+        : 0;
 
     return {
       ok: true,
@@ -266,6 +316,13 @@ export class Bdd2PwTools implements ToolClient {
         output,
         unboundCount: unbound.length,
         ...(unbound.length > 0 ? { unbound: unbound.slice(0, 20) } : {}),
+        ...(credentials > 0
+          ? {
+              credentials:
+                `${credentials} step(s) that typed the name AQA_APP_USER or AQA_APP_PASS now read ` +
+                "process.env for the value; nothing to correct there",
+            }
+          : {}),
         // Where the generated files actually landed. The agent guessed this
         // last time and guessed wrong; saying it removes the guess.
         ...(name === "scaffold" && repo

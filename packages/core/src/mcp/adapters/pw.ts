@@ -545,7 +545,17 @@ export function withUnimplemented(
  * the agent has not implemented. A `[SKIPPED]` title or a `// TODO` comment is a
  * marker the agent can leave behind after writing a working step, so emptiness
  * is read from the body, not from the markers (W14, F-0096).
+ *
+ * One step is rightly empty: "I leave the Password field empty". bdd2pw binds
+ * it by a rule and writes `// intentionally left empty: Password`; there is
+ * nothing to do. Run 20261207T231024Z-46030010 (story 211): AC-1 held that
+ * step, passed in three browsers, and was reported as not implemented. It is
+ * told by both the generator's comment and a title that says so, so the
+ * comment alone on any other step changes nothing.
  */
+const LEFT_EMPTY_COMMENT = /\/\/\s*intentionally left empty\b/i;
+const LEFT_EMPTY_TITLE = /\b(?:leaves?|left|keeps?|kept)\b.*\b(?:empty|blank)\b/i;
+
 export function emptyStepTitles(testBody: string): string[] {
   const out: string[] = [];
   const open =
@@ -564,12 +574,13 @@ export function emptyStepTitles(testBody: string): string[] {
       if (c === "{") depth++;
       else if (c === "}") depth--;
     }
-    const code = testBody
-      .slice(start, Math.max(start, i - 1))
+    const written = testBody.slice(start, Math.max(start, i - 1));
+    const code = written
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/\/\/[^\n]*/g, "")
       .trim();
-    if (code.length === 0) out.push(stepTitle);
+    const meantEmpty = LEFT_EMPTY_COMMENT.test(written) && LEFT_EMPTY_TITLE.test(stepTitle);
+    if (code.length === 0 && !meantEmpty) out.push(stepTitle);
     open.lastIndex = i;
   }
   return out;
@@ -580,9 +591,14 @@ function applyUnimplemented(
   unimplemented: Array<{ title: string; file: string; steps: string[] }>,
 ): TestRunSummary {
   const names = new Set(unimplemented.map((u) => u.title));
-  const passedButEmpty = (summary.tests ?? []).filter(
-    (t) => names.has(t.title) && t.status === "passed",
-  ).length;
+  // `passed` counts a test once per browser it ran in, so it is taken out
+  // once per browser too (the same run: 9 passes less one test read 8).
+  const passedButEmpty = (summary.tests ?? [])
+    .filter((t) => names.has(t.title) && t.status === "passed")
+    .reduce(
+      (n, t) => n + Math.max(1, (t.browsers ?? []).filter((b) => b.status === "passed").length),
+      0,
+    );
   return {
     ...summary,
     // A test with empty steps is not counted as passed.
