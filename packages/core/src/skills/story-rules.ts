@@ -2186,12 +2186,22 @@ const NAMED_IN_LOCATOR =
  * is, and the step it was the proof of ("the product page is open") was true
  * on the product list as well. Only a value the old line did not already name.
  */
+const NAMED_BY_PATTERN =
+  /(?:\bgetBy(?:Text|Label|Placeholder|AltText|Title)\(\s*|\b(?:name|hasText)\s*:\s*)\/((?:\\.|[^/\n\\])+)\//g;
+
 function pickedByItsAnswer(line: string, next: string): boolean {
   const m = /\.(?:not\s*\.\s*)?to[A-Z]\w*\s*\(/.exec(next);
   if (!m) return false;
   const flat = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");
+  // The value written as a pattern is the same value: 20261208T134609Z-c952ccff
+  // repaired the same three lines with `hasText: /^Sauce Labs Backpack$/`.
   const names = (x: string) =>
-    [...x.matchAll(NAMED_IN_LOCATOR)].map((n) => flat(n[2] ?? n[4] ?? "")).filter(Boolean);
+    [
+      ...[...x.matchAll(NAMED_IN_LOCATOR)].map((n) => n[2] ?? n[4] ?? ""),
+      ...[...x.matchAll(NAMED_BY_PATTERN)].map((n) => (n[1] ?? "").replace(/\\[a-zA-Z]/g, " ")),
+    ]
+      .map(flat)
+      .filter(Boolean);
   const had = new Set(names(line));
   const read = [...next.slice(m.index).matchAll(/(["'`])((?:\\.|(?!\1).)*)\1/g)]
     .map((q) => flat(q[2] ?? ""))

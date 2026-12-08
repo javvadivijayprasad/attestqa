@@ -191,6 +191,9 @@ describe("a locator that matched several elements, on the execute path", () => {
     for (const next of [
       narrowed('.toHaveText("Sauce Labs Backpack");'),
       WAS.replace("'))", '\', { hasText: "Sauce Labs Backpack" }))'),
+      // Run 20261208T134609Z-c952ccff, event 61: the same value as a pattern.
+      WAS.replace("'))", "').filter({ hasText: /^Sauce Labs Backpack$/ }))"),
+      WAS.replace("'))", "').filter({ hasText: /^Sauce\\sLabs\\sBackpack$/i }))"),
     ]) {
       const reason = storyRefusal(edit(WAS, next), events());
       expect(reason).toContain("takes away 1 line(s)");
