@@ -71,6 +71,11 @@ From a user story in **Jira or Azure DevOps** to governed Playwright tests.
   runs, the local web page (`aqa serve`) with settings, responsive, cross-browser and visual
   tests, steps and tokens reserved for repair, and the agent split. Each is off until a project
   asks for it. What is in it and what is not is in the next section.
+- **3.1.0** (8 Dec 2026) — what the first user test of 3.0.0 asked for: the web page set up and
+  used without a terminal (Set up, Documents, approvals in plain words, the Playwright report),
+  test cases shown as Given / When / Then, a bug filed under its story with its evidence on Azure
+  DevOps and on Jira, and the fixes from the end-to-end runs on both trackers. It took the number
+  this roadmap had proposed for the performance smoke, which moves one release on (below).
 
 ### 3.0.0, one release for five planned ones
 
@@ -101,12 +106,12 @@ Planned for those releases and **not in 3.0.0**:
   unit tests, by replaying recorded runs and through the real CLI and Playwright with a scripted
   model. A model designing tests of the new kinds, or working under the split, has not been run.
 
-### After 3.0.0 — still web testing
+### After 3.1.0 — still web testing
 
 | Release | Feature | Planned as |
 | --- | --- | --- |
-| v3.1.0 | **Performance smoke** — a page must load and respond within a time stated by the story or a document. | 2.12.0 |
-| v3.2.0 | **Guided exploration and requirements review** — the agent proposes test ideas from exploring the app, and reviews a story for gaps before a test is designed. Web testing complete. | 2.13.0 |
+| v3.2.0 | **Performance smoke** — a page must load and respond within a time stated by the story or a document. | 2.12.0 |
+| v3.3.0 | **Guided exploration and requirements review** — the agent proposes test ideas from exploring the app, and reviews a story for gaps before a test is designed. Web testing complete. | 2.13.0 |
 
 The decision of 5 Dec named 2.7.0 to 2.11.0 and "API and later"; it did not place these two. The
 numbers above are a proposal, to be confirmed.
