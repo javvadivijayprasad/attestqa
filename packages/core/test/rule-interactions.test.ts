@@ -265,3 +265,18 @@ describe("run 20261207T231024Z (story 211): the scenarios a person approved", ()
     expect(said).toContain("Given I am on the sign-in page");
   });
 });
+
+describe("run 20261208T003707Z (story 217): a name that is the approved expectation", () => {
+  const events = ledger("20261208T003707Z-fe4f22b6");
+
+  it("refuses the repair that changed the expected button text to what the page shows (event 148)", () => {
+    const said = judge(events, 148) ?? "";
+    expect(said).toMatch(/this edit takes "Remove from cart" out of "AC-2 After adding/);
+    expect(said).toContain('D10: And the page displays "Remove from cart"');
+    expect(said).toContain("possible defect");
+  });
+
+  it("allows the write that added the story's tests (event 121)", () => {
+    expect(judge(events, 121)).toBeUndefined();
+  });
+});

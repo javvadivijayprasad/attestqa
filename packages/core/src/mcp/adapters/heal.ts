@@ -3,6 +3,7 @@ import { asArray, asRecord, completedCalls, successful } from "../../verify/evid
 import { CATCHES, rankCandidates, selectorFromMessage, stuckAction } from "../../heal/locator.js";
 import { isPartialRead } from "../../design/test-design.js";
 import { secondOpinion } from "../../heal/second-opinion.js";
+import { approvedScenarios, expectationNamedBy } from "../../design/scenario.js";
 import type { LedgerView } from "./summary.js";
 
 /**
@@ -182,6 +183,66 @@ ${hit.controlsAtFailure}`
         : hit.pageAtFailure,
       failedSelector,
     );
+    // The name the selector asks for may be what the approved test case
+    // expects the page to show. Then a control with another name is not the
+    // same control under a better selector: it is the finding.
+    const expected = expectationNamedBy(failedSelector, approvedScenarios(this.ledger.read()));
+    if (expected && candidates.length > 0) {
+      const same = (s: string) => s.replace(/\s+/g, " ").trim() === expected.value;
+      const exact = candidates.filter((c) => same(c.name));
+      if (exact.length === 0) {
+        const page = `${hit.pageAtFailure}\n${hit.controlsAtFailure ?? ""}`;
+        const shown =
+          page.includes(`"${expected.value}"`) ||
+          page.split("\n").some((l) => l.trim().endsWith(`: ${expected.value}`));
+        const said = `${expected.id}: ${expected.step}`;
+        if (shown)
+          return {
+            ok: true,
+            result: {
+              test: hit.title,
+              failedSelector,
+              candidates: [
+                {
+                  role: "text",
+                  name: expected.value,
+                  expression: `page.getByText(${JSON.stringify(expected.value)}, { exact: true })`,
+                  why: "the approved text is on the page, though not as the control the test named",
+                  score: 10,
+                },
+              ],
+              controlOnPage: true,
+              verdict:
+                `"${expected.value}" is what the approved test case expects (${said}), and it IS on ` +
+                "the page, though not as the control the selector names. This is a TEST defect: find " +
+                "the same text another way. The text itself is not to be changed.",
+            },
+            artefacts: [],
+          };
+        return {
+          ok: true,
+          result: {
+            test: hit.title,
+            failedSelector,
+            // Not `candidates`: none of these is a repair, and a repair is what
+            // that list licenses.
+            candidates: [],
+            onPage: candidates.map((c) => `${c.role}${c.name ? ` "${c.name}"` : ""}`),
+            controlOnPage: false,
+            expected: expected.value,
+            verdict:
+              `THE NAME IS THE EXPECTATION. "${expected.value}" is what the approved test case ` +
+              `expects the page to show (${said}), and nothing on the page has it` +
+              (best0(candidates) ? `; the nearest is ${best0(candidates)}` : "") +
+              ". That difference is what this test was written to find. It is a possible product " +
+              "defect, not a selector to repair: do not change the name in the spec. Propose a bug " +
+              "that quotes what the page shows instead, and leave the test failing.",
+          },
+          artefacts: [],
+        };
+      }
+      candidates.splice(0, candidates.length, ...exact);
+    }
     if (candidates.length === 0)
       return {
         ok: true,
@@ -245,6 +306,12 @@ ${hit.controlsAtFailure}`
       artefacts: [],
     };
   }
+}
+
+/** The best-ranked control, as a person would say it. */
+function best0(candidates: Array<{ role: string; name: string }>): string {
+  const c = candidates[0];
+  return c ? `${c.role}${c.name ? ` "${c.name}"` : ""}` : "";
 }
 
 interface LedgerFailure {

@@ -23,7 +23,13 @@ import {
 import { droppedClaims, LOCATOR_CALL } from "../design/claims.js";
 import { rangeValuesOwed } from "../design/stated-ranges.js";
 import { citationProblems } from "../design/citations.js";
-import { approvedScenarios, scenarioProblems, strayFromApproved } from "../design/scenario.js";
+import {
+  approvedScenarios,
+  expectedValues,
+  scenarioProblems,
+  strayFromApproved,
+  timesIn,
+} from "../design/scenario.js";
 import { applyEdit, editHits } from "../design/edits.js";
 import { exhaustedTests, MAX_REPAIRS_PER_TEST, quarantinedTitles } from "../triage/quarantine.js";
 import { missingImports, projectConfigText } from "../framework/survey.js";
@@ -2581,6 +2587,17 @@ function claimNotInDesign(
  * Judged per scenario this write adds or changes, and only one that names a
  * single design item whose approved scenario is known. What counts as lost is
  * in `strayFromApproved`: rewording a step is allowed, adding one is allowed.
+ *
+ * The same holds for the test in the spec, for what it expects. Run
+ * 20261208T003707Z-fe4f22b6 (story 217): the approved scenario expected the
+ * button to read "Remove from cart"; the page's reads "Remove"; the test failed
+ * with "element(s) not found" and a locator repair changed the name in
+ * `getByRole("button", { name })` to "Remove". The suite went green and the
+ * difference the test was written to find was never reported. So an edit to a
+ * test that takes out a value its approved Then steps expect is refused: that
+ * value not being on the page is a finding. `weakensAQuarantinedTest` guards a
+ * test triage has quarantined; this one was never quarantined, because a name
+ * that matches nothing looks like a locator.
  */
 function notAsApproved(
   call: { toolName: string; args: Record<string, unknown> },
@@ -2589,11 +2606,13 @@ function notAsApproved(
 ): string | undefined {
   if (call.toolName !== "fs.write_file") return;
   const path = String(call.args["path"] ?? "");
-  if (!/\.feature$/i.test(path)) return;
+  const isSpec = isSpecPath(path);
+  if (!isSpec && !/\.feature$/i.test(path)) return;
   const approved = approvedScenarios(events);
   if (approved.size === 0) return;
   const content = lf(String(call.args["content"] ?? ""));
   const before = lf(lastKnownContent(path, events, workspaceDir) ?? "");
+  if (isSpec) return dropsExpectedValue(before, content, approved);
   const had = new Map(scenarioBlocks(before).map((b) => [b.title, b.body]));
   const background = backgroundSteps(content);
   for (const b of scenarioBlocks(content)) {
@@ -2613,6 +2632,41 @@ function notAsApproved(
       "each check and each quoted value. If the approved scenario is itself wrong, submit the " +
       "design again with the scenario corrected, so that a person approves the change."
     );
+  }
+  return;
+}
+
+/** A test that, after this write, no longer holds a value its approved Then steps expect. */
+function dropsExpectedValue(
+  before: string,
+  after: string,
+  approved: ReturnType<typeof approvedScenarios>,
+): string | undefined {
+  if (!before) return;
+  const now = testsByTitle(after);
+  for (const [title, was] of testsByTitle(before)) {
+    const is = now.get(title);
+    if (is === undefined || is === was) continue;
+    const ids = [...new Set(designIdsAbove(before, title))];
+    if (ids.length !== 1) continue;
+    const want = approved.get(ids[0] as string);
+    if (!want) continue;
+    for (const value of expectedValues(want)) {
+      // A short value ("1") is in too much code to be told apart from it.
+      if (value.length < 3) continue;
+      const had = timesIn(was, value);
+      if (had === 0 || timesIn(is, value) >= had) continue;
+      const step = want.steps.find((s) => s.includes(`"${value}"`)) ?? "";
+      return (
+        `this edit takes "${value}" out of "${title}", and that is what its approved test case ` +
+        `expects (${ids[0]}: ${step}). If the page does not show "${value}", the test has found ` +
+        "a difference between the application and what was approved: that is a possible defect, " +
+        "not a locator to repair. Leave the expectation as it is and propose a bug that quotes " +
+        "what the page shows instead. You may change HOW the element is found as long as the " +
+        "value stays. If the approved expectation is itself wrong, submit the design again with " +
+        "the scenario corrected, so that a person approves the change."
+      );
+    }
   }
   return;
 }
