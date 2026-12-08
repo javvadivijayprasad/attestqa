@@ -1399,6 +1399,8 @@ export function liveLine(e: AnyRunEvent): string {
     case "agent": {
       const role = String(p["role"] ?? "");
       const tools = Array.isArray(p["tools"]) ? (p["tools"] as string[]).length : 0;
+      if (typeof p["stoodDown"] === "string")
+        return `aqa: the repair step has nothing to change for "${p["stoodDown"]}"\n`;
       return role === "default"
         ? "aqa: back to the full toolset\n"
         : `aqa: ${role} agent takes over — ${String(

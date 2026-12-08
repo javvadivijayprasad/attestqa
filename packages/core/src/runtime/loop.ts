@@ -1052,6 +1052,23 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
           },
           clock.now(),
         );
+        // The healer ending its turn is not the run ending. It has said there
+        // is no locator to change for the test it was held for; that test goes
+        // back to the run's own agent, which can correct it or propose a bug,
+        // and the verifier is asked only when that agent has finished.
+        if (role.name === "heal" && role.test) {
+          ledger.append(
+            "agent",
+            {
+              role: "heal",
+              because: `the repair step proposed no change for "${role.test}"`,
+              tools: role.tools,
+              stoodDown: role.test,
+            },
+            clock.now(),
+          );
+          continue;
+        }
         // Triage first, and write it down before anything reads it. The
         // verifier then sees the verdicts in `events` like any other fact about
         // the run, rather than being handed them — which is what lets a later

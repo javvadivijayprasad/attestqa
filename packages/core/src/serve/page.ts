@@ -97,6 +97,7 @@ details{margin:8px 0}summary{cursor:pointer;color:var(--text-2)}
 .steps li.done::before{content:"\\2713  ";color:var(--good)}
 .steps li.now{color:var(--text);border-color:var(--accent);font-weight:600}
 .steps li.failed{color:var(--critical);border-color:var(--critical);font-weight:600}
+.steps li.attention{color:var(--text);border-color:var(--warning);font-weight:600}
 .nowline{font-weight:600;margin:4px 0 12px}
 .checks{margin:2px 0 4px;padding-left:20px}.checks li{overflow-wrap:anywhere;margin:2px 0}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0 16px}

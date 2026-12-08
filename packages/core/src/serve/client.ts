@@ -78,6 +78,8 @@ export const CLIENT_SCRIPT = String.raw`
   function status(s) {
     var word = String(s || "");
     var cls = word.toLowerCase().replace(/[^a-z]/g, "");
+    // The ledger's word for "a person has to look" reads like a breakdown.
+    if (cls === "blocked") return h("span", { class: "status waiting", text: "needs a person" });
     return h("span", { class: "status " + cls, text: word });
   }
   function message(text, kind) {
@@ -1234,7 +1236,7 @@ export const CLIENT_SCRIPT = String.raw`
               h(
                 "td",
                 null,
-                it.result ? h("a", { href: "#/run/" + it.result.runId, text: it.result.status }) : ""
+                it.result ? h("a", { href: "#/run/" + it.result.runId, text: it.result.status === "blocked" ? "needs a person" : it.result.status }) : ""
               ),
               h("td", null, status(it.state))
             )

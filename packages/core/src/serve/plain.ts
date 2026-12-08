@@ -405,7 +405,8 @@ export function plainApproval(a: { summary: string; calls: Call[]; note?: string
 
 // ── Where the run is ──
 
-export type StepState = "done" | "now" | "todo" | "failed";
+/** `attention`: the run did its work and left something for a person. */
+export type StepState = "done" | "now" | "todo" | "failed" | "attention";
 
 export interface Progress {
   steps: Array<{ name: string; state: StepState }>;
@@ -450,6 +451,48 @@ function doing(tool: string): string {
   return `using ${tool}`;
 }
 
+const FIRST_SENTENCE = /^(.*?\.)\s+(?=[A-Z])/s;
+
+/**
+ * One finding of the run's final check, for the person reading the page.
+ *
+ * The finding's own message is written for the model: it says what to do next
+ * with which tool. Run 20261208T011241Z-2add5708 put that on the page under
+ * "What needs a person", and a tester was told to "propose a bug with the
+ * tracker's bug tool". Here the same finding says what is left and what a
+ * person can do about it.
+ */
+export function needOf(gap: Record<string, unknown>): string {
+  const message = str(gap["message"]).trim();
+  if (str(gap["code"]) === "suite-not-green") {
+    const todo = /^the suite ran but (\d+) test\(s\) still have steps/.exec(message);
+    if (todo)
+      return (
+        `${todo[1]} test(s) have a step that was left empty, so they checked nothing. ` +
+        "The test results below name them. Start the run again to have the steps written."
+      );
+    const fixme = /^the suite ran but (\d+) test\(s\) are still unimplemented/.exec(message);
+    if (fixme)
+      return `${fixme[1]} test(s) are not written yet and were skipped, so nothing was checked.`;
+    const counts = /(\d+) passed, (\d+) failed, (\d+) skipped/.exec(message);
+    const open = /with no bug: (.*?)\. For each:/s.exec(message);
+    const titles = open ? [...(open[1] ?? "").matchAll(/"(.*?)"(?=, "|$)/gs)].map((m) => m[1]) : [];
+    const head = counts
+      ? `The tests ran and not all of them pass: ${counts[1]} passed, ${counts[2]} failed.`
+      : "The tests ran and not all of them pass.";
+    if (titles.length === 0) return `${head} The test results below say why each one failed.`;
+    return (
+      `${head} Still failing, with no bug filed: ${titles.map((t) => `"${t}"`).join(", ")}. ` +
+      "Either the test is wrong or the application is. The test results below say why each one " +
+      "failed. Start the run again to have the test corrected, or file a bug if the application is at fault."
+    );
+  }
+  // What was found, without the instruction that follows it.
+  const first = FIRST_SENTENCE.exec(message);
+  const said = first ? (first[1] ?? message) : message;
+  return said.charAt(0).toUpperCase() + said.slice(1);
+}
+
 /**
  * The run as six steps and one sentence. `status` is the run's status as the
  * page shows it; `waitingFor` is the heading of an approval nobody has
@@ -483,7 +526,16 @@ export function progressOf(events: AnyRunEvent[], status: string, waitingFor?: s
     // A run that ended got as far as the step it was in, and no further: a run that
     // stopped at its test cases never ran a test.
     if (ended)
-      state = i === finished ? (ok ? "done" : "failed") : ok || i <= reached ? "done" : "todo";
+      state =
+        i === finished
+          ? ok
+            ? "done"
+            : status === "blocked"
+              ? "attention"
+              : "failed"
+          : ok || i <= reached
+            ? "done"
+            : "todo";
     return { name: name as string, state };
   });
   // A run that never proposed test cases (the design stage is off) did not skip them by failing.
@@ -495,20 +547,27 @@ export function progressOf(events: AnyRunEvent[], status: string, waitingFor?: s
     const summary = str(
       (end?.payload as unknown as Record<string, unknown> | undefined)?.["summary"],
     );
+    // "Blocked" is the ledger's word for two different endings: the run did its
+    // work and its final check left something for a person, or the run could
+    // not go on. Neither is a breakdown, and only the second stopped early.
+    const checked = /^(verifier gaps remain|the suite is red)/.test(summary);
     now =
       status === "done"
         ? "The run finished."
         : status === "blocked"
-          ? "The run ended blocked: its final check found something a person must look at."
+          ? checked
+            ? "The run finished its work. Its final check left something for a person: see below."
+            : "The run stopped before it finished, and needs a person: see below."
           : `The run ended (${status}).` + (summary ? ` ${summary.split("\n")[0]}` : "");
     if (status === "blocked") {
       const verify = [...events].reverse().find((e) => e.kind === "verify");
-      const gaps = list(
-        (verify?.payload as unknown as Record<string, unknown> | undefined)?.["gaps"],
-      )
-        .map((g) => str(obj(g)["message"]))
-        .filter(Boolean);
-      return { steps, now, needs: gaps.length > 0 ? gaps : summary ? [summary] : [] };
+      const gaps = /^verifier gaps remain/.test(summary)
+        ? list((verify?.payload as unknown as Record<string, unknown> | undefined)?.["gaps"])
+            .map((g) => needOf(obj(g)))
+            .filter(Boolean)
+        : [];
+      const said = summary ? summary.charAt(0).toUpperCase() + summary.slice(1) : "";
+      return { steps, now, needs: gaps.length > 0 ? gaps : said ? [said] : [] };
     }
   } else if (waitingFor) {
     now = `Waiting for you: ${waitingFor}.`;

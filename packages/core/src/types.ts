@@ -344,6 +344,11 @@ export interface AgentPayload {
   because: string;
   /** The tools this role may see; empty means the skill's own list. */
   tools: string[];
+  /**
+   * Set when the heal role ended its turn with no change to propose: the test
+   * it was held for. That test is not the healer's again in this run.
+   */
+  stoodDown?: string;
 }
 
 /** Who decided, and why: a ruling a later run may cite but never author. */

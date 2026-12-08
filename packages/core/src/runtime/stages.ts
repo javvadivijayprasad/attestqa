@@ -235,6 +235,8 @@ export class StageTracker {
       }
       case "agent": {
         const role = String(p["role"] ?? "");
+        // The healer standing down for one test starts nothing.
+        if (typeof p["stoodDown"] === "string") break;
         if (role === "heal") {
           // A second heal after the first finished is the same stage again.
           this.done.delete("healing");

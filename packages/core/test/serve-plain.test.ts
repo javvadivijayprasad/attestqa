@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { htmlToText, plainApproval, progressOf, resultsOf } from "../src/serve/plain.js";
+import { htmlToText, needOf, plainApproval, progressOf, resultsOf } from "../src/serve/plain.js";
 import type { AnyRunEvent } from "../src/types.js";
 
 // The requests below are the shapes of real approval files: the user test of 7 Dec 2026
@@ -398,12 +398,57 @@ describe("where a run is", () => {
       ev("end", { status: "blocked", summary: "verifier gaps remain after retry", exitCode: 2 }),
     ];
     const p = progressOf(blocked, "blocked");
-    expect(p.steps[5]).toEqual({ name: "Finished", state: "failed" });
+    expect(p.steps[5]).toEqual({ name: "Finished", state: "attention" });
     expect(p.now).toBe(
-      "The run ended blocked: its final check found something a person must look at.",
+      "The run finished its work. Its final check left something for a person: see below.",
     );
     expect(p.needs).toEqual([
-      "the approved design says these tests do something the file does not: D8",
+      "The approved design says these tests do something the file does not: D8",
+    ]);
+  });
+
+  it("what needs a person is said to a person, not to the model", () => {
+    // Run 20261208T011241Z-2add5708 (story 217): the page showed the instruction
+    // written for the model, "propose a bug with the tracker's bug tool".
+    const message =
+      "the suite ran but is not green: 29 passed, 4 failed, 0 skipped. Failing, this story's, " +
+      'and with no bug: "AC-3 Back to products returns the customer to the product list". For ' +
+      "each: if the test reads the wrong element, reads too early, or asserts something its " +
+      "design item does not say, correct the test. If it does what its design item says and " +
+      "fails on what the application shows, that is a defect: propose a bug with the tracker's " +
+      "bug tool, naming the test, what it expected and what the application did. A person " +
+      "decides on it at the end of the run";
+    const need = needOf({ code: "suite-not-green", message });
+    expect(need).toBe(
+      "The tests ran and not all of them pass: 29 passed, 4 failed. Still failing, with no bug " +
+        'filed: "AC-3 Back to products returns the customer to the product list". Either the ' +
+        "test is wrong or the application is. The test results below say why each one failed. " +
+        "Start the run again to have the test corrected, or file a bug if the application is at fault.",
+    );
+    expect(need).not.toMatch(/tool|design item|For each/);
+    expect(
+      needOf({
+        code: "suite-not-green",
+        message:
+          'the suite ran but 1 test(s) still have steps bdd2pw left as TODO, which ran empty and checked nothing: "T" (I open it). Implement each of those steps in the spec',
+      }),
+    ).toMatch(/^1 test\(s\) have a step that was left empty/);
+    expect(
+      needOf({ code: "suite-not-run", message: "the generated tests were never executed" }),
+    ).toBe("The generated tests were never executed");
+    // A run that could not go on says so, and gives its own reason.
+    const stuck = [
+      ...read,
+      ev("end", {
+        status: "blocked",
+        summary: "no progress: the same call(s) were proposed 3 cycles running (fs.read_file).",
+        exitCode: 2,
+      }),
+    ];
+    const s = progressOf(stuck, "blocked");
+    expect(s.now).toBe("The run stopped before it finished, and needs a person: see below.");
+    expect(s.needs).toEqual([
+      "No progress: the same call(s) were proposed 3 cycles running (fs.read_file).",
     ]);
   });
 

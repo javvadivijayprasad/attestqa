@@ -56,6 +56,8 @@ export function renderLine(e: AnyRunEvent): string {
     case "route":
       return `Route ${e.payload.path}: ${e.payload.reason}`;
     case "agent":
+      if (e.payload.stoodDown)
+        return `Agent: the repair step has nothing to change for "${e.payload.stoodDown}"`;
       return e.payload.role === "default"
         ? "Agent: back to the skill's own tools"
         : `Agent: ${e.payload.role} — ${e.payload.because}`;
