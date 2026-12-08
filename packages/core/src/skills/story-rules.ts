@@ -2684,6 +2684,28 @@ function notAsApproved(
   return;
 }
 
+/**
+ * The part of a test that does and checks things: its code without comments,
+ * without the reason of a `test.fixme` / `test.skip`, and without its steps'
+ * titles.
+ *
+ * A value is held by a test where the code uses it, not where the text
+ * mentions it. Run 20261208T165746Z-495fb1db (SCRUM-42): the generator left
+ * AC-3 with `test.fixme(true, "… not bound — Given I am viewing the "Sauce Labs
+ * Backpack" product page")`, a `[SKIPPED]` step of the same title and a `// TODO`
+ * quoting it. Implementing that step removed three mentions of "Sauce Labs
+ * Backpack"; the check `getByText("Sauce Labs Backpack")` was kept word for
+ * word; the count went down, the edit was refused five times as taking the
+ * value out, and the run ended with no test run.
+ */
+function checkingCode(test: string): string {
+  return test
+    .split("\n")
+    .filter((l) => !/^\s*\/\//.test(l) && !/^\s*test\.(?:fixme|skip)\(/.test(l))
+    .map((l) => l.replace(/\btest\.step\(\s*(["'`])(?:\\.|(?!\1).)*\1/, "test.step("))
+    .join("\n");
+}
+
 /** A test that, after this write, no longer holds a value its approved Then steps expect. */
 function dropsExpectedValue(
   before: string,
@@ -2702,8 +2724,8 @@ function dropsExpectedValue(
     for (const value of expectedValues(want)) {
       // A short value ("1") is in too much code to be told apart from it.
       if (value.length < 3) continue;
-      const had = timesIn(was, value);
-      if (had === 0 || timesIn(is, value) >= had) continue;
+      const had = timesIn(checkingCode(was), value);
+      if (had === 0 || timesIn(checkingCode(is), value) >= had) continue;
       const step = want.steps.find((s) => s.includes(`"${value}"`)) ?? "";
       return (
         `this edit takes "${value}" out of "${title}", and that is what its approved test case ` +

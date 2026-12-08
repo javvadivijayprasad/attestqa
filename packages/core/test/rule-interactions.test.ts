@@ -280,3 +280,31 @@ describe("run 20261208T003707Z (story 217): a name that is the approved expectat
     expect(judge(events, 121)).toBeUndefined();
   });
 });
+
+describe("run 20261208T165746Z (SCRUM-42): a value mentioned is not a value checked", () => {
+  const events = ledger("20261208T165746Z-495fb1db");
+  // The refused proposal has no call event; judge the model's proposal itself.
+  const proposed = (eventId: number, change?: (args: Record<string, unknown>) => void) => {
+    const i = events.findIndex((e) => e.eventId === eventId);
+    const p = (events[i] as AnyRunEvent).payload as unknown as Record<string, unknown>;
+    const args = { ...(asRecord(p["args"]) ?? {}) };
+    change?.(args);
+    const refuse = makeStoryRefusal({ testTypes: ["functional", "accessibility"] });
+    return refuse({ toolName: String(p["toolName"]), args }, events.slice(0, i));
+  };
+
+  it("allows implementing the unbound step: the fixme, the [SKIPPED] title and the TODO go, the check stays (event 142)", () => {
+    expect(proposed(142) ?? "").not.toContain("this edit takes");
+  });
+
+  it("still refuses the same edit when the check itself loses the value", () => {
+    const said =
+      proposed(142, (args) => {
+        args["new"] = String(args["new"]).replace(
+          'getByText("Sauce Labs Backpack")',
+          'getByText("Sauce Labs")',
+        );
+      }) ?? "";
+    expect(said).toMatch(/this edit takes "Sauce Labs Backpack" out of "AC-3 Back to products/);
+  });
+});

@@ -330,6 +330,21 @@ describe("where a run is", () => {
     expect(p.now).toBe("The model is working out the next step. This can take up to a minute.");
   });
 
+  it("reading a Jira story's comments is still reading the story", () => {
+    const events = [
+      ev("request", { text: "Write tests for SCRUM-42" }),
+      ev("policy", { toolName: "jira.list_comments", decision: "execute" }),
+      ev("call", { server: "jira", toolName: "list_comments", args: {} }),
+      ev("observation", { ok: true }),
+    ];
+    expect(progressOf(events, "running").steps[0]).toEqual({
+      name: "Read the story",
+      state: "now",
+    });
+    const reported = [...events, ev("policy", { toolName: "jira.record_qa", decision: "ask" })];
+    expect(progressOf(reported, "running").steps[4]?.state).toBe("now");
+  });
+
   it("names the approval it waits for", () => {
     const events = [
       ...read,

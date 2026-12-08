@@ -425,7 +425,9 @@ const STEPS = [
   "Finished",
 ] as const;
 
-const TRACKER_WRITE = /^(ado\..*write|jira\.(record_qa|create_bug|.*comment.*))$/;
+// Jira's writes are these two; `jira.list_comments` is a read (it sent a run's page
+// straight to "Report", run 20261208T165746Z-495fb1db).
+const TRACKER_WRITE = /^(ado\..*write|jira\.(record_qa|create_bug))$/;
 
 function fullName(e: AnyRunEvent): string {
   const p = e.payload as unknown as Record<string, unknown>;
