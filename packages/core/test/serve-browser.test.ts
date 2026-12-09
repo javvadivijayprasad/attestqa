@@ -1,6 +1,14 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import type { ChildProcess } from "node:child_process";
@@ -312,5 +320,85 @@ describe.skipIf(!HAS_BROWSER)("the page in a browser", () => {
     expect(args.slice(args.indexOf("--add-servers"))).toEqual(["--add-servers", "docs"]);
     await page.close();
     expect(problems).toEqual([]);
+  }, 60000);
+});
+
+/**
+ * A folder attestqa has never been used in, as a person meets it after
+ * `npm install attestqa` and `aqa serve` (the full test of 9 Dec 2026).
+ */
+describe.skipIf(!HAS_BROWSER)("the page in a browser: a project not set up yet", () => {
+  let browser: Browser;
+  let serving: Serving;
+  let dir: string;
+
+  beforeAll(async () => {
+    browser = await chromium.launch();
+    dir = mkdtempSync(join(tmpdir(), "aqa-first-use-"));
+    serving = await startServer({
+      ctx: {
+        configFile: join(dir, "ai-quality.config.yaml"),
+        workspace: dir,
+        ledgerRoot: join(dir, ".aqa"),
+      },
+      version: "9.9.9",
+      port: 0,
+    });
+  }, 60000);
+
+  afterAll(async () => {
+    await serving?.close();
+    await browser?.close();
+  });
+
+  it("leads to Set up, points at the field a save needs, and offers the next step once saved", async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await page.goto(serving.url);
+    await page.waitForSelector("form#setup");
+
+    // Another screen says why it is closed and leads back here.
+    await page.goto(serving.url + "#/documents");
+    await page.locator("#to-setup").click();
+    await page.waitForSelector("form#setup");
+
+    await page.selectOption("#tracker", "jira");
+    await page.fill("#trackerUrl", "https://acme.atlassian.net");
+    await page.fill("#email", "qa@acme.example");
+    await page.fill("#trackerToken", "tok-SECRET-3");
+    await page.selectOption("#model", "openai");
+    await page.fill("#modelName", "gpt-5.5");
+    await page.fill("#modelKey", "sk-SECRET-2");
+    await page.fill("#appUrl", "https://www.saucedemo.com");
+    await page.fill("#appUser", "standard_user");
+    await page.fill("#appPass", "secret_sauce");
+
+    // One button, and its name promises only a save.
+    expect(await page.locator("form#setup button[type=submit]").allTextContents()).toEqual([
+      "Save",
+    ]);
+    expect(await page.locator("#save-start, #save-only").count()).toBe(0);
+
+    // The project key is empty: said at that field, in its own words, and the field has the cursor.
+    await page.locator("#save").click();
+    const problem = page.locator("#field-problem");
+    await problem.waitFor();
+    expect(await problem.textContent()).toContain("Jira project key it may work in");
+    expect(await page.locator("#scope + #field-problem").count()).toBe(1);
+    expect(await page.locator("#scope").getAttribute("aria-invalid")).toBe("true");
+    expect(await page.locator("#scope:focus").count()).toBe(1);
+    expect(readdirSync(dir)).toEqual([]);
+
+    // Filled in, the save goes through, the note is gone and the next step is offered.
+    await page.fill("#scope", "SCRUM");
+    await page.locator("#save").click();
+    await page.locator("#next-run").waitFor();
+    expect(await page.locator(".msg.ok").textContent()).toContain("Wrote");
+    expect(await page.locator("#field-problem").count()).toBe(0);
+    expect(readFileSync(join(dir, "ai-quality.config.yaml"), "utf8")).toContain(
+      'work_items: ["SCRUM-*"]',
+    );
+    await page.locator("#next-run").click();
+    await page.waitForSelector("form#new-run");
+    await page.close();
   }, 60000);
 });
