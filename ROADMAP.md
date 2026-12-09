@@ -76,6 +76,9 @@ From a user story in **Jira or Azure DevOps** to governed Playwright tests.
   test cases shown as Given / When / Then, a bug filed under its story with its evidence on Azure
   DevOps and on Jira, and the fixes from the end-to-end runs on both trackers. It took the number
   this roadmap had proposed for the performance smoke, which moves one release on (below).
+- **3.1.1** (9 Dec 2026) — the Set up screen as a new user met it in a Playwright project of
+  their own: a refused save is said at the field it is about, one Save button that then offers
+  the next step, a refused key says why, and a screen closed until set-up links to Set up.
 
 ### 3.0.0, one release for five planned ones
 
