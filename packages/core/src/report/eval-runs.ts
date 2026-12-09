@@ -10,6 +10,7 @@ import {
   type DesignItem,
   type TestDesign,
 } from "../design/test-design.js";
+import { oncePerTurn } from "../ledger/replay.js";
 import type { AnyRunEvent } from "../types.js";
 import { completedCalls, successful } from "../verify/evidence.js";
 import { namesPassage, type GoldStory } from "./eval-gold.js";
@@ -252,7 +253,10 @@ export function runMetrics(
   let denied = 0;
   let sentBack = 0;
   let planted = false;
+  const turn = oncePerTurn();
   for (const e of events) {
+    // A turn with several tool calls repeats its usage on each: count it once.
+    const counts = turn(e);
     if (e.kind === "inference") {
       const p = e.payload as {
         model: string;
@@ -264,7 +268,7 @@ export function runMetrics(
       const own = byModel.get(p.model) ?? { steps: 0, usage: zero() };
       byModel.set(p.model, own);
       own.steps++;
-      for (const k of Object.keys(usage) as Array<keyof typeof usage>) {
+      for (const k of counts ? (Object.keys(usage) as Array<keyof typeof usage>) : []) {
         usage[k] += p.usage[k] ?? 0;
         own.usage[k] += p.usage[k] ?? 0;
       }

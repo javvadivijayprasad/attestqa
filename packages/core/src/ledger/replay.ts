@@ -100,6 +100,37 @@ export interface ReplayStats {
   status: string;
 }
 
+/**
+ * Which `inference` events to take a model turn's token usage from.
+ *
+ * A turn that proposes several tool calls writes one `inference` event per
+ * call, and each of them carries the usage of the whole turn. Adding every
+ * event counts that turn once per call. The runtime writes a `context` event
+ * before each model turn, so the first `inference` event after a `context`
+ * event is the turn's, and the others repeat it.
+ *
+ * A ledger with no `context` event at all (written before 2.x recorded them)
+ * gives no way to tell turns apart: every event counts, as it always did.
+ *
+ * Call the returned function with every event of the run, in order.
+ */
+export function oncePerTurn(): (e: AnyRunEvent) => boolean {
+  let anyContext = false;
+  let fresh = false;
+  return (e) => {
+    if (e.kind === "context") {
+      anyContext = true;
+      fresh = true;
+      return false;
+    }
+    if (e.kind !== "inference") return false;
+    if (!anyContext) return true;
+    if (!fresh) return false;
+    fresh = false;
+    return true;
+  };
+}
+
 export function computeStats(events: AnyRunEvent[]): ReplayStats {
   const first = events[0];
   const last = events[events.length - 1];
@@ -117,10 +148,13 @@ export function computeStats(events: AnyRunEvent[]): ReplayStats {
     wallMs: first && last ? last.timestamp - first.timestamp : 0,
     status: "incomplete",
   };
+  const turn = oncePerTurn();
   for (const e of events) {
+    const counts = turn(e);
     switch (e.kind) {
       case "inference":
         s.inferences++;
+        if (!counts) break;
         s.inputTokens += e.payload.usage.inputTokens;
         s.outputTokens += e.payload.usage.outputTokens;
         s.cacheReadTokens += e.payload.usage.cacheReadTokens ?? 0;

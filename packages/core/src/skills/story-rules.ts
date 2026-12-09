@@ -3190,7 +3190,7 @@ export function appendOnlySpec(
   // "treated as new tests", the design added two items, the run was re-routed
   // to "complete", and from then on every edit of those three tests was
   // refused as an existing test losing an assertion, the removal of the
-  // broken half-line included: twenty refusals, 2.2 million tokens, blocked.
+  // broken half-line included: twenty refusals, 690,000 tokens, blocked.
   // The rules that guard a NEW test (design claims, quarantine, the tests of
   // other stories) still apply to them.
   for (const title of testsLeftByAStoppedRun(before, events)) own.add(title);
