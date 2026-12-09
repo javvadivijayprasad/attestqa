@@ -100,6 +100,58 @@ export interface RerunState {
   retryOwed: boolean;
   /** Tests whose first failure in this run is in the latest report; why a second re-run is owed. */
   newFailures: string[];
+  /**
+   * The last unfiltered run stopped at a spec that does not compile, and no
+   * file has been written (and nothing scaffolded) since: the error it stopped
+   * at. Another run reads the same file and stops at the same place.
+   *
+   * A run that does not compile is a failed call, so it never became "the last
+   * full run", and every write before it still counted as a change not yet
+   * run. In 20261209T162454Z (SCRUM-47, live SauceDemo) two edits left half a
+   * comment line behind as code; the runtime then ran the suite before every
+   * turn and the model ran it again in the turn: fifteen runs of the same
+   * file, each ending at "Unexpected token (107:56)", until the run was
+   * blocked with nothing repaired.
+   */
+  uncompiled?: string;
+}
+
+/** How `pw.run_tests` begins its answer when the spec could not be loaded. */
+export const SPEC_DOES_NOT_COMPILE = "the spec does not compile";
+
+function suiteWrite(c: { ok: boolean; toolName: string; args: Record<string, unknown> }): boolean {
+  return (
+    c.ok &&
+    (c.toolName === "bdd2pw.scaffold" ||
+      ((c.toolName === "fs.write_file" || c.toolName === "fs.replace_in_file") &&
+        SUITE_FILE.test(String(c.args["path"] ?? ""))))
+  );
+}
+
+/** The compile error of the last unfiltered run, while nothing has been written after it. */
+function uncompiledAndUntouched(calls: ReturnType<typeof completedCalls>): string | undefined {
+  const full = calls.filter((c) => c.toolName === "pw.run_tests" && isFullRun(c.args));
+  const last = full[full.length - 1];
+  if (!last || last.ok) return undefined;
+  const result = last.result;
+  const message =
+    typeof result === "object" && result !== null
+      ? String((result as Record<string, unknown>)["message"] ?? "")
+      : "";
+  if (!message.startsWith(SPEC_DOES_NOT_COMPILE)) return undefined;
+  // Any file written after it, not only a spec or a page object: the error may
+  // be in a helper the spec imports, and the repair of that must end this too.
+  if (
+    calls.some(
+      (c) =>
+        c.eventId > last.eventId &&
+        (suiteWrite(c) ||
+          (c.ok && (c.toolName === "fs.write_file" || c.toolName === "fs.replace_in_file"))),
+    )
+  )
+    return undefined;
+  const at = message.indexOf("\n");
+  return (at === -1 ? message : message.slice(at + 1)).trim();
 }
 
 /** Full runs of unchanged bytes the runtime makes on its own, after the first. */
@@ -117,7 +169,9 @@ export function suiteChangedSinceLastFullRun(events: AnyRunEvent[]): RerunState 
   const calls = completedCalls(events);
   const runs = successful(calls, "pw.run_tests").filter((c) => isFullRun(c.args));
   const last = runs[runs.length - 1];
-  if (!last) return { changed: [], retryOwed: false, newFailures: [] };
+  const broken = uncompiledAndUntouched(calls);
+  const uncompiled = broken !== undefined ? { uncompiled: broken } : {};
+  if (!last) return { changed: [], retryOwed: false, newFailures: [], ...uncompiled };
   const changed = calls
     .filter(
       (c) =>
@@ -170,6 +224,7 @@ export function suiteChangedSinceLastFullRun(events: AnyRunEvent[]): RerunState 
     changed: [...new Set(changed)],
     retryOwed: first || again,
     newFailures: again ? newFailures : [],
+    ...uncompiled,
   };
 }
 

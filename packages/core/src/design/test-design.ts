@@ -438,9 +438,24 @@ export function validateDesign(
     else if (ids.has(it.id)) problems.push(`${at}: id used twice`);
     ids.add(it.id);
 
+    // A bug's test is a confirmation test. When this run's kinds leave
+    // confirmation out, "type confirmation is not in scope" and "covers a bug,
+    // so its type must be confirmation" cannot both be met, and neither names
+    // the way out: 20261209T164224Z-e6041020 was sent back six times between
+    // the two and stopped. One line says it instead; the two below stay quiet.
+    // What "covers" names is read as below: a criterion first, a bug only when it names none
+    // ("AC-1" also has the shape of a Jira key).
+    const coveredBug = acLabels(it.covers)[0] ? undefined : bugRef(it.covers);
+    const bugNotInScope = !inScope.includes("confirmation") && coveredBug !== undefined;
+    if (bugNotInScope)
+      problems.push(
+        `${at}: covers bug #${coveredBug}, and a bug's test is a "confirmation" test, which is not ` +
+          `in scope for this run (in scope: ${inScope.join(", ")}). Remove this item and add ` +
+          `{"what": "bug #${coveredBug}", "reason": "confirmation tests are not in scope for this run"} to "excluded"`,
+      );
     if (!(TEST_TYPES as readonly string[]).includes(it.type))
       problems.push(`${at}: type "${it.type}" is not one of ${TEST_TYPES.join(", ")}`);
-    else if (!inScope.includes(it.type))
+    else if (!inScope.includes(it.type) && !bugNotInScope)
       problems.push(
         `${at}: type "${it.type}" is not in scope for this project (in scope: ${inScope.join(
           ", ",
@@ -565,7 +580,7 @@ export function validateDesign(
         problems.push(
           `${at}: covers bug #${bug}, which is not one of the open bugs read in stage 1`,
         );
-      else {
+      else if (!bugNotInScope) {
         if (it.type !== "confirmation")
           problems.push(
             `${at}: covers bug #${bug}, so its type must be "confirmation" (a re-test of a known bug), not "${it.type}" — ` +
@@ -641,9 +656,13 @@ export function validateDesign(
     const tested = d.items.some((it) => sameId(bugRef(it.covers), b.id));
     if (!tested && !excludedBugs.has(b.id))
       problems.push(
-        `bug #${b.id} [${b.state}] is neither tested nor listed in "excluded" with a reason — ` +
-          `either add an item covering "bug #${b.id}", or add ` +
-          `{"what": "bug #${b.id}", "reason": "<why not>"} to "excluded"`,
+        inScope.includes("confirmation")
+          ? `bug #${b.id} [${b.state}] is neither tested nor listed in "excluded" with a reason — ` +
+              `either add an item covering "bug #${b.id}", or add ` +
+              `{"what": "bug #${b.id}", "reason": "<why not>"} to "excluded"`
+          : // Offering "add an item covering it" here is what led into the loop above.
+            `bug #${b.id} [${b.state}] is not listed in "excluded" with a reason — confirmation tests are ` +
+              `not in scope for this run, so add {"what": "bug #${b.id}", "reason": "<why not>"} to "excluded"`,
       );
   }
 

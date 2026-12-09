@@ -5,6 +5,11 @@
  * stays on the page beside it, for whoever audits.
  */
 import type { AnyRunEvent } from "../types.js";
+import {
+  isFullRun,
+  SPEC_DOES_NOT_COMPILE,
+  suiteChangedSinceLastFullRun,
+} from "../runtime/rerun.js";
 
 /** One test case of a design, as the reviewer reads it. */
 export interface PlainCase {
@@ -414,6 +419,8 @@ export interface Progress {
   now: string;
   /** When the run ended blocked: what its final check found, one entry per finding. */
   needs?: string[];
+  /** When the run did not finish: what a person can do now, in order (`nextStepsOf`). */
+  next?: string[];
 }
 
 const STEPS = [
@@ -496,6 +503,134 @@ export function needOf(gap: Record<string, unknown>): string {
 }
 
 /**
+ * What a person can do after a run that did not finish, as steps in order.
+ *
+ * The three runs of 9 Dec 2026 on SCRUM-47 each ended with one sentence of the
+ * ledger under "What needs a person" ("No progress: fs.replace_in_file was
+ * proposed 5 times and refused each time …") and nothing about what to do: the
+ * next run was started on the same broken file with the same model, twice.
+ * This reads the same ledger and says which of the three things it was: the
+ * files the run left, the model, or something on the Set up screen.
+ *
+ * It decides nothing and no rule reads it. Empty for a run that finished, and
+ * for one whose final check already says what is left (`needOf`).
+ */
+export function nextStepsOf(events: AnyRunEvent[], status: string): string[] {
+  if (status === "done" || status === "running") return [];
+  const end = [...events].reverse().find((e) => e.kind === "end");
+  const summary = str(
+    (end?.payload as unknown as Record<string, unknown> | undefined)?.["summary"],
+  );
+  const again = "Start the run again for the same story.";
+
+  if (status === "error") {
+    if (
+      /\b401\b|\b403\b|invalid_api_key|incorrect api key|expired|unauthori[sz]ed|authentication/i.test(
+        summary,
+      )
+    )
+      return [
+        "The model provider refused the key. Put a working key in the project's .env file " +
+          "(never in the config file).",
+        'On the Set up screen press "Test the key" until it passes.',
+        again,
+      ];
+    if (
+      /model_not_found|model.{0,40}(not found|does not exist|not exist)|unknown model/i.test(
+        summary,
+      )
+    )
+      return [
+        "The model name is not one this key can use. On the Set up screen change the model " +
+          'name, press "Test the key", then Save.',
+        again,
+      ];
+    if (/\b429\b|quota|rate.?limit|billing/i.test(summary))
+      return [
+        "The model provider turned the request away for quota or rate. Check the account's " +
+          "billing and limits, and wait a few minutes.",
+        again,
+      ];
+    if (
+      /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ECONNRESET|fetch failed|could not be reached|network/i.test(
+        summary,
+      )
+    )
+      return [
+        "Something the run needs could not be reached. Check the connection, and on the Set up " +
+          "screen the addresses of the application, the tracker and the model.",
+        again,
+      ];
+    return [`${again} If it ends the same way, the sentence above is what to report.`];
+  }
+
+  if (status === "budget")
+    return [
+      "The run used the steps or tokens it is allowed. The files it wrote stay in the project.",
+      `${again} It goes on from those files. To allow more, raise the budget under Settings.`,
+    ];
+
+  if (status !== "blocked") return [];
+  if (/denied/i.test(summary))
+    return ["A step was declined, so the run stopped there. Start it again when it should go on."];
+
+  const out: string[] = [];
+  let model = "";
+  let spec = "";
+  let feature = "";
+  let created = false;
+  let routed = false;
+  for (const e of events) {
+    const p = e.payload as unknown as Record<string, unknown>;
+    if (e.kind === "inference" && str(p["model"])) model = str(p["model"]);
+    if (e.kind === "route" && !routed) {
+      routed = true;
+      const because = obj(p["because"]);
+      spec = str(because["spec"]);
+      feature = str(because["feature"]);
+      created = because["featureExists"] === false;
+    }
+  }
+  const uncompiled = suiteChangedSinceLastFullRun(events).uncompiled;
+  if (uncompiled !== undefined) {
+    const where = /\((\d+):\d+\)/.exec(uncompiled);
+    const file = spec || "the test file";
+    out.push(
+      `${file} no longer compiles${where ? ` (the error is at line ${where[1]})` : ""}, so no ` +
+        "test ran after the last change to it.",
+    );
+    out.push(`${again} It repairs the tests this run left unfinished.`);
+    out.push(
+      created && spec && feature
+        ? `If the next run stops in the same way, delete ${spec} and ${feature} (this run wrote ` +
+            "both) and start again: they are written afresh. Leave the files in pages/, other tests may use them."
+        : `If the next run stops in the same way, open ${file} in your editor and correct the line the error names.`,
+    );
+  }
+  const stuck = /^no progress/i.test(summary);
+  const address = /is not in the allowed urls \((.*?)\)/.exec(summary);
+  if (address)
+    out.push(
+      `The run asked for an address other than the application's (${address[1]}). If that is ` +
+        "not the application's address, correct it on the Set up screen and press Save.",
+    );
+  if (stuck) {
+    if (out.length === 0)
+      out.push(
+        `The model${model ? ` (${model})` : ""} proposed the same step again and again and a rule ` +
+          "sent it back each time, so the run stopped instead of spending more.",
+        again,
+      );
+    out.push(
+      `If it stops at the same place again, use a more capable model${
+        model ? ` than ${model}` : ""
+      }: on the Set up screen change the model name, press Save, and start the run again.`,
+    );
+  }
+  return out;
+}
+
+/**
  * The run as six steps and one sentence. `status` is the run's status as the
  * page shows it; `waitingFor` is the heading of an approval nobody has
  * answered yet.
@@ -569,8 +704,16 @@ export function progressOf(events: AnyRunEvent[], status: string, waitingFor?: s
             .filter(Boolean)
         : [];
       const said = summary ? summary.charAt(0).toUpperCase() + summary.slice(1) : "";
-      return { steps, now, needs: gaps.length > 0 ? gaps : said ? [said] : [] };
+      const next = nextStepsOf(events, status);
+      return {
+        steps,
+        now,
+        needs: gaps.length > 0 ? gaps : said ? [said] : [],
+        ...(next.length > 0 ? { next } : {}),
+      };
     }
+    const next = nextStepsOf(events, status);
+    if (next.length > 0) return { steps, now, next };
   } else if (waitingFor) {
     now = `Waiting for you: ${waitingFor}.`;
   } else if (last) {
@@ -602,25 +745,62 @@ export interface Results {
   failed: number;
   skipped: number;
   green: boolean;
-  /** How many times the suite ran in this run; the rows are of the last one. */
+  /** How many times the whole suite ran in this run; the rows are of the last one. */
   runs: number;
   rows: ResultRow[];
+  /** Runs of one test alone (a repair being checked) after that result; they are not in the rows. */
+  checksAfter?: number;
+  /** The test file stopped compiling after that result: the error, and no test has run since. */
+  uncompiled?: string;
 }
 
-/** The last result of `pw.run_tests` in the run, one row per test. */
+/**
+ * The last result of the WHOLE suite in the run, one row per test.
+ *
+ * A run narrowed to one test (`grep` and the like) is a repair being checked,
+ * not the suite. Run 20261209T173107Z-6ba73a4d ended with the suite at 6
+ * passed and 3 failed, then ran the one failing test alone, and the page said
+ * "0 passed, 3 failed — the last of 4 runs of the suite". The same reading as
+ * `lastFullRun` (`triage/settle.ts`) and `isFullRun` (`runtime/rerun.ts`).
+ * When the run made no whole-suite run, the last narrowed one is shown.
+ */
 export function resultsOf(events: AnyRunEvent[]): Results | undefined {
-  const calls = new Set<number>();
+  const calls = new Map<number, boolean>();
   let last: Record<string, unknown> | undefined;
+  let narrowed: Record<string, unknown> | undefined;
   let runs = 0;
+  let checks = 0;
+  let checksAfter = 0;
+  let uncompiled: string | undefined;
   for (const e of events) {
-    if (e.kind === "call" && fullName(e) === "pw.run_tests") calls.add(e.eventId);
-    if (e.kind !== "observation") continue;
     const p = e.payload as unknown as Record<string, unknown>;
-    if (!calls.has(Number(p["eventIdOfCall"]))) continue;
+    if (e.kind === "call" && fullName(e) === "pw.run_tests")
+      calls.set(e.eventId, isFullRun(obj(p["args"])));
+    if (e.kind !== "observation") continue;
+    const full = calls.get(Number(p["eventIdOfCall"]));
+    if (full === undefined) continue;
     const result = obj(p["result"]);
-    if (typeof result["passed"] !== "number") continue;
-    runs++;
-    last = result;
+    if (typeof result["passed"] !== "number") {
+      const message = str(result["message"]);
+      if (full && p["ok"] === false && message.startsWith(SPEC_DOES_NOT_COMPILE))
+        uncompiled = message.split("\n").slice(1).join("\n").trim() || message;
+      continue;
+    }
+    if (full) {
+      runs++;
+      last = result;
+      checksAfter = 0;
+      uncompiled = undefined;
+    } else {
+      checks++;
+      checksAfter++;
+      narrowed = result;
+    }
+  }
+  if (!last) {
+    last = narrowed;
+    runs = checks;
+    checksAfter = 0;
   }
   if (!last) return undefined;
   const why = new Map<string, string>();
@@ -661,5 +841,7 @@ export function resultsOf(events: AnyRunEvent[]): Results | undefined {
     green: last["green"] === true,
     runs,
     rows,
+    ...(checksAfter > 0 ? { checksAfter } : {}),
+    ...(uncompiled !== undefined ? { uncompiled } : {}),
   };
 }

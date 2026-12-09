@@ -676,6 +676,13 @@ const corpus = readdirSync(LEDGERS)
  * design tool to `author` only, so with the split on the implementer could not
  * have done what the rule asked. Open: either the implementer may resubmit a
  * design after that refusal, or the stage goes back to `author`.
+ *
+ * 20261209T165228Z (SCRUM-47) has the same kind: with the feature it could not
+ * scaffold (#71, nine steps the generator cannot bind) and three scenarios it
+ * was not allowed to reword, the agent sent the design again (#91) and a
+ * person approved it. That run is the one `test/stopped-run-leftovers.test.ts`
+ * replays; with the tests of a stopped run no longer locked, the scenarios
+ * could have been reworded instead.
  */
 const WENT_THROUGH: Record<string, string[]> = {
   "20261018T223256Z-7a4b86d7": [
@@ -685,6 +692,7 @@ const WENT_THROUGH: Record<string, string[]> = {
     "#215 defect: fs.replace_in_file",
   ],
   "20261208T165746Z-495fb1db": ["#81 implement: aqa.test_design"],
+  "20261209T165228Z-1becdb0b": ["#91 implement: aqa.test_design"],
 };
 
 describe("the real runs kept with the tests, replayed against the split", () => {

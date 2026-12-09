@@ -393,7 +393,17 @@ export function saveSetup(
   workspace: string,
   configFile: string,
   v: SetupValues,
-  opts: { replaceConfig?: boolean; now?: () => Date; ambient?: NodeJS.ProcessEnv } = {},
+  opts: {
+    replaceConfig?: boolean;
+    now?: () => Date;
+    ambient?: NodeJS.ProcessEnv;
+    /**
+     * The existing config with the form's changed values set in place
+     * (`configWithSetup`, `setup/existing.ts`). Written when the config exists
+     * and is not being replaced; without it the config is left as it is.
+     */
+    configChange?: { text: string; changed: string[] };
+  } = {},
 ): SetupSaved {
   const out: SetupSaved = { written: [], kept: [], notes: [], missing: [] };
   const envPath = join(workspace, ".env");
@@ -500,10 +510,16 @@ export function saveSetup(
   if (writeConfig) {
     writeFileAtomic(configFile, config);
     out.written.push(CONFIG_FILE);
+  } else if (opts.configChange) {
+    writeFileAtomic(configFile, opts.configChange.text);
+    out.written.push(CONFIG_FILE);
+    out.notes.push(
+      `${CONFIG_FILE}: changed ${opts.configChange.changed.join(", ")}; the rest of the file is as it was`,
+    );
   } else {
     out.kept.push(CONFIG_FILE);
     out.notes.push(
-      `${CONFIG_FILE} already exists and was left as it is; its other values are on the Settings screen`,
+      `${CONFIG_FILE} already says what this screen says, so it was left as it is; its other values are on the Settings screen`,
     );
   }
 
