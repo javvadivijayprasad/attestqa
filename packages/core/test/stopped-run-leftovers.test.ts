@@ -26,7 +26,7 @@ import type { AnyRunEvent } from "../src/types.js";
  * "treated as new tests"; the design added two items; the run was re-routed to
  * "complete"; and from there every edit of the three broken tests was refused
  * as an existing test losing an assertion — removing the broken half-line
- * included. Twenty refusals and 2.2 million tokens, blocked.
+ * included. Twenty refusals and 690,000 tokens, blocked.
  *
  * Both ledgers are replayed here as recorded (names and paths replaced).
  */
