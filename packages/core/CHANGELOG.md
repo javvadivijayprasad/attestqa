@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.1.3
+
+### Patch Changes
+
+- 86f3bab: The cache share and the cost of a run are right for OpenAI-format models. OpenAI, Azure OpenAI, a gateway, a local server and Copilot report the tokens read from cache inside the input count; Claude reports them beside it. The reports read every provider the Claude way, so a gpt-5.5 run with 83% of its input read from cache was shown as 46%, and `aqa eval` with a price for such a model would have charged the cached tokens twice. Both now follow the provider recorded with each model turn. Runs on Claude read as before, older records are read correctly, and nothing in the record changes.
+- 2abde39: Record that 3.1.1 and 3.1.2 shipped. `VERSIONS.md` shows 3.1.2 as current (npm and the Marketplace, 9 Dec 2026) and records both Zenodo DOIs (3.1.1: 10.5281/zenodo.25016920; 3.1.2: 10.5281/zenodo.25023195); both citation files carry them. The roadmap lists both as released.
+- f2d5f2b: Token totals count each model turn once. When the model proposed several tool calls in one turn, the record holds one entry per call, each with the usage of the whole turn, and `aqa replay`, the page of `aqa serve` and `aqa eval` added every entry: a run that sent 660,982 input tokens was shown as 1,125,847. They now take a turn's usage once. The token limit of a run was always counted correctly and is unchanged. Older records are read correctly too; nothing in the record changes.
+
 ## 3.1.2
 
 ### Patch Changes
