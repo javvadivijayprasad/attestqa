@@ -7,6 +7,12 @@ export interface ProposedCall {
 }
 
 export interface ModelUsage {
+  /**
+   * As the provider reports it, and the providers differ: Anthropic's input is
+   * WITHOUT the tokens read from cache, the OpenAI wire format's is WITH them.
+   * Reports and prices go through `ledger/usage.ts`, which knows which is
+   * which by provider. A provider added by a package reports the Anthropic way.
+   */
   inputTokens: number;
   outputTokens: number;
   /**

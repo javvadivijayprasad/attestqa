@@ -1,3 +1,4 @@
+import { inputWithCacheReads } from "./usage.js";
 import type { AnyRunEvent } from "../types.js";
 
 /**
@@ -96,6 +97,11 @@ export interface ReplayStats {
   /** Prompt-cache totals. Both stay 0 when the provider reports no caching. */
   cacheReadTokens: number;
   cacheCreationTokens: number;
+  /**
+   * The input with its cache reads, whichever way the provider reports them
+   * (`ledger/usage.ts`): what the cache share is a share of.
+   */
+  inputWithCacheReads: number;
   wallMs: number;
   status: string;
 }
@@ -145,6 +151,7 @@ export function computeStats(events: AnyRunEvent[]): ReplayStats {
     outputTokens: 0,
     cacheReadTokens: 0,
     cacheCreationTokens: 0,
+    inputWithCacheReads: 0,
     wallMs: first && last ? last.timestamp - first.timestamp : 0,
     status: "incomplete",
   };
@@ -159,6 +166,7 @@ export function computeStats(events: AnyRunEvent[]): ReplayStats {
         s.outputTokens += e.payload.usage.outputTokens;
         s.cacheReadTokens += e.payload.usage.cacheReadTokens ?? 0;
         s.cacheCreationTokens += e.payload.usage.cacheCreationTokens ?? 0;
+        s.inputWithCacheReads += inputWithCacheReads(e.payload.usage, e.payload.provider);
         break;
       case "call":
         s.calls++;
@@ -287,7 +295,7 @@ function formatMs(ms: number): string {
 function renderCache(stats: ReplayStats): string {
   const { cacheReadTokens: read, cacheCreationTokens: written } = stats;
   if (read === 0 && written === 0) return "";
-  const total = read + stats.inputTokens;
+  const total = stats.inputWithCacheReads;
   const share = total > 0 ? Math.round((read / total) * 100) : 0;
   return ` · **Cache:** ${read} read (${share}% of input), ${written} written`;
 }
