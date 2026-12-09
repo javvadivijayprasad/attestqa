@@ -4,6 +4,7 @@ import { testsByTitle } from "../../design/test-design.js";
 import { INTERACTIVE } from "../../heal/locator.js";
 import { isUnexpectedPass } from "../../triage/report.js";
 import { approveSnapshots, readBaselines, withholdBaselines } from "../../visual/baselines.js";
+import { SPEC_DOES_NOT_COMPILE } from "../../runtime/rerun.js";
 import type { ToolClient, ToolDescriptor, ToolResult } from "../../runtime/tools.js";
 import { FsTools } from "./fs.js";
 import { execFileRunner, type CommandRunner } from "./process.js";
@@ -385,7 +386,7 @@ export class PwTools implements ToolClient {
     // last edit) must be fixed before the suite can run again (W17, F-0099).
     if (summary.loadErrors && summary.loadErrors.length > 0)
       return fail(
-        "the spec does not compile, so no test ran and nothing here is a result about the " +
+        `${SPEC_DOES_NOT_COMPILE}, so no test ran and nothing here is a result about the ` +
           "product — this is not a green suite and not 'no test failing'. Fix the compile error " +
           "(usually the last edit) and run again:\n" +
           summary.loadErrors

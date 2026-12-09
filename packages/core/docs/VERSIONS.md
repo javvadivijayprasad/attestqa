@@ -13,10 +13,10 @@ Check this table against reality before every release, with the commands below.
 
 | Artefact | Name | Version | Published | Source |
 | --- | --- | --- | --- | --- |
-| Runtime | `attestqa` | **3.1.0** (on npm 8 Dec 2026) | npm | `packages/core/package.json` |
-| Extension | `attestqa-vscode` | **3.1.0** (on the Marketplace 8 Dec 2026) | VS Code Marketplace | `packages/vscode/package.json` |
-| Plug-ins | `@attestqa/provider-bedrock`, `@attestqa/auth-aws`, `@attestqa/auth-azure` | **0.1.0** each (on npm 10 Nov 2026, unchanged by 2.3.0, 2.4.0, 2.5.0, 2.6.0, 3.0.0 and 3.1.0); versioned independently | npm | `packages/<plug-in>/package.json` |
-| Embedder plug-in | `@attestqa/embedder-bedrock` | **0.1.0**, **not published**: built on 4 Dec 2026. No engine version loads an embedder yet, 3.1.0 included; it is published with the first one that does | npm (first publish by hand) | `packages/embedder-bedrock/package.json` |
+| Runtime | `attestqa` | **3.1.2** (on npm 9 Dec 2026) | npm | `packages/core/package.json` |
+| Extension | `attestqa-vscode` | **3.1.2** (on the Marketplace 9 Dec 2026) | VS Code Marketplace | `packages/vscode/package.json` |
+| Plug-ins | `@attestqa/provider-bedrock`, `@attestqa/auth-aws`, `@attestqa/auth-azure` | **0.1.0** each (on npm 10 Nov 2026, unchanged by 2.3.0, 2.4.0, 2.5.0, 2.6.0, 3.0.0, 3.1.0, 3.1.1 and 3.1.2); versioned independently | npm | `packages/<plug-in>/package.json` |
+| Embedder plug-in | `@attestqa/embedder-bedrock` | **0.1.0**, **not published**: built on 4 Dec 2026. No engine version loads an embedder yet, 3.1.2 included; it is published with the first one that does | npm (first publish by hand) | `packages/embedder-bedrock/package.json` |
 | Archive | `attestqa` | every release; cite the concept DOI (see `CITATION.cff`) | Zenodo (GitHub release integration) | `CITATION.cff` |
 
 3.0.0 is what was planned as 2.7.0 to 2.11.0, in one release (decided 5 Dec 2026, ADR-009). There
@@ -26,9 +26,19 @@ was no 2.7.0 to 2.11.0.
 out around what a person does (set up, documents, plain-words approvals, evidence), a bug filed
 under its story on both trackers, and the fixes from four days of end-to-end runs on Azure DevOps
 and Jira. It was built on the branch `release/3.0.1`; nine of its changes were features, so it
-took the minor number (ADR-005). The next version's number and branch are not set yet (ADR-006:
-the branch is cut from `main`, which now holds 3.1.0); the forward plan is in
-[ROADMAP.md](../../../ROADMAP.md).
+took the minor number (ADR-005).
+
+3.1.1 and 3.1.2 (both 9 Dec 2026) are the fixes from the full test of 3.1.0 in a Playwright
+project that was not attestqa's own. 3.1.1 is four fixes to the Set up screen: the refusal of a
+save is said at its field, there is one Save button, a refused key says why, and the Documents
+screen links to Set up. 3.1.2 is seven fixes from the runs of the same day: a test file that
+does not compile is not run again unchanged, an edit that would leave half a comment line as
+code is refused, the tests a stopped run left can be repaired by the next run, a bug's test
+case gets one message when confirmation tests are not in scope, a run that stopped says what to
+do next, the result shown is the whole suite's, and Set up shows and saves values on a project
+that is already set up. The next version's number and branch are not set yet (ADR-006: the
+branch is cut from `main`, which holds 3.1.2 once its release branch is merged); the forward
+plan is in [ROADMAP.md](../../../ROADMAP.md).
 
 One version line (ADR-005, 3 Nov 2026): the product release tag, the runtime and the extension carry the
 same number. They are not technically coupled — the extension reads ledgers the runtime writes — but two
@@ -42,7 +52,8 @@ cites that version's own DOI from its Zenodo page (2.0.1: 10.5281/zenodo.2389778
 SoftwareX article; 2.0.2: 10.5281/zenodo.23932981; 2.1.0: 10.5281/zenodo.23979481; 2.2.0: 10.5281/zenodo.24116301;
 2.3.0: 10.5281/zenodo.24249907; 2.4.0: 10.5281/zenodo.24406328;
 2.5.0: 10.5281/zenodo.24727815; 2.6.0: 10.5281/zenodo.24776784;
-3.0.0: 10.5281/zenodo.24937540; 3.1.0: 10.5281/zenodo.24987403).
+3.0.0: 10.5281/zenodo.24937540; 3.1.0: 10.5281/zenodo.24987403;
+3.1.1: 10.5281/zenodo.25016920; 3.1.2: 10.5281/zenodo.25023195).
 
 ## What 2.0.x means here
 

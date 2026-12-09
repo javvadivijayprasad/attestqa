@@ -64,6 +64,7 @@ import {
   testConnection,
   type Fetcher,
 } from "../setup/web.js";
+import { configWithSetup, currentSetup } from "../setup/existing.js";
 
 /** Servers a run can be given on top of its default set, by name. */
 export const EXTRA_SERVERS = ["docs", "memory", "synthdata", "tcg"] as const;
@@ -350,7 +351,13 @@ export async function startServer(opts: ServeOptions): Promise<Serving> {
     }
     if (a === "setup") {
       try {
-        if (get && !b) return { body: setupState(ctx.workspace, ctx.configFile) };
+        if (get && !b) {
+          // On a project that is set up, the form shows what the files say now.
+          const current = await currentSetup(ctx.workspace, ctx.configFile);
+          return {
+            body: { ...setupState(ctx.workspace, ctx.configFile), ...(current ? { current } : {}) },
+          };
+        }
         if (post && b === "test" && !c) {
           const body = (await bodyOf(req)) as Record<string, unknown> | null;
           return {
@@ -364,10 +371,24 @@ export async function startServer(opts: ServeOptions): Promise<Serving> {
         }
         if (post && b === "save" && !c) {
           const body = (await bodyOf(req)) as Record<string, unknown> | null;
+          const values = readValues(body?.["values"]);
+          const replaceConfig = body?.["replaceConfig"] === true;
+          // A config that exists is edited in place: only what the form changed.
+          // Worked out first, so a value that will not do stops before any file is written.
+          const configChange = replaceConfig
+            ? undefined
+            : await configWithSetup(
+                ctx.workspace,
+                ctx.configFile,
+                values,
+                typeof (body?.["values"] as Record<string, unknown> | undefined)?.["tokens"] ===
+                  "number",
+              );
           return {
-            body: saveSetup(ctx.workspace, ctx.configFile, readValues(body?.["values"]), {
-              replaceConfig: body?.["replaceConfig"] === true,
+            body: saveSetup(ctx.workspace, ctx.configFile, values, {
+              replaceConfig,
               now,
+              ...(configChange ? { configChange } : {}),
             }),
           };
         }

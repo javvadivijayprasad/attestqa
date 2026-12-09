@@ -1,3 +1,4 @@
+import { inputWithCacheReads } from "./usage.js";
 import type { AnyRunEvent } from "../types.js";
 
 /**
@@ -96,8 +97,44 @@ export interface ReplayStats {
   /** Prompt-cache totals. Both stay 0 when the provider reports no caching. */
   cacheReadTokens: number;
   cacheCreationTokens: number;
+  /**
+   * The input with its cache reads, whichever way the provider reports them
+   * (`ledger/usage.ts`): what the cache share is a share of.
+   */
+  inputWithCacheReads: number;
   wallMs: number;
   status: string;
+}
+
+/**
+ * Which `inference` events to take a model turn's token usage from.
+ *
+ * A turn that proposes several tool calls writes one `inference` event per
+ * call, and each of them carries the usage of the whole turn. Adding every
+ * event counts that turn once per call. The runtime writes a `context` event
+ * before each model turn, so the first `inference` event after a `context`
+ * event is the turn's, and the others repeat it.
+ *
+ * A ledger with no `context` event at all (written before 2.x recorded them)
+ * gives no way to tell turns apart: every event counts, as it always did.
+ *
+ * Call the returned function with every event of the run, in order.
+ */
+export function oncePerTurn(): (e: AnyRunEvent) => boolean {
+  let anyContext = false;
+  let fresh = false;
+  return (e) => {
+    if (e.kind === "context") {
+      anyContext = true;
+      fresh = true;
+      return false;
+    }
+    if (e.kind !== "inference") return false;
+    if (!anyContext) return true;
+    if (!fresh) return false;
+    fresh = false;
+    return true;
+  };
 }
 
 export function computeStats(events: AnyRunEvent[]): ReplayStats {
@@ -114,17 +151,22 @@ export function computeStats(events: AnyRunEvent[]): ReplayStats {
     outputTokens: 0,
     cacheReadTokens: 0,
     cacheCreationTokens: 0,
+    inputWithCacheReads: 0,
     wallMs: first && last ? last.timestamp - first.timestamp : 0,
     status: "incomplete",
   };
+  const turn = oncePerTurn();
   for (const e of events) {
+    const counts = turn(e);
     switch (e.kind) {
       case "inference":
         s.inferences++;
+        if (!counts) break;
         s.inputTokens += e.payload.usage.inputTokens;
         s.outputTokens += e.payload.usage.outputTokens;
         s.cacheReadTokens += e.payload.usage.cacheReadTokens ?? 0;
         s.cacheCreationTokens += e.payload.usage.cacheCreationTokens ?? 0;
+        s.inputWithCacheReads += inputWithCacheReads(e.payload.usage, e.payload.provider);
         break;
       case "call":
         s.calls++;
@@ -253,7 +295,7 @@ function formatMs(ms: number): string {
 function renderCache(stats: ReplayStats): string {
   const { cacheReadTokens: read, cacheCreationTokens: written } = stats;
   if (read === 0 && written === 0) return "";
-  const total = read + stats.inputTokens;
+  const total = stats.inputWithCacheReads;
   const share = total > 0 ? Math.round((read / total) * 100) : 0;
   return ` · **Cache:** ${read} read (${share}% of input), ${written} written`;
 }

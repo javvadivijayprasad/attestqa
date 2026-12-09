@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.1.2
+
+### Patch Changes
+
+- 4b31ae1: A test case for an open bug is no longer sent back with two instructions that contradict each other. When "confirmation" was not among the kinds ticked for the run, an item covering a bug was told its type was out of scope and, once changed, that its type must be confirmation; the run ended after six rounds. It now gets one message: remove the item and list the bug as excluded, with the reason.
+- 4b31ae1: An edit that replaces the first half of a comment line with code is not written. The generator leaves long `// TODO: … . Add a locator field to the POM, or …` lines; an edit that replaced only the start of one left the rest behind as code and the spec stopped compiling. The file tool now refuses that edit, writes nothing, and shows the rest of the line so the next edit takes the whole of it.
+- 4b31ae1: A test file that does not compile is no longer run again and again. When an edit left the spec unparseable, the runtime ran the suite before every turn and the model ran it again in the turn: fifteen runs of the same file, each ending at the same syntax error, until the run was blocked. Now the suite is not run again until a spec or a page object has been written, and the model is told the error, the line to read and how to correct it. Found in the full test of 9 Dec 2026.
+- 4b31ae1: The result on a run's page is the last run of the whole suite. A run that ended at 6 passed and 3 failed, then checked the one failing test alone, showed "0 passed, 3 failed — the last of 4 runs of the suite". Runs of one test alone are now counted beside the result, not as it, and the page says when the test file stopped compiling after the result shown.
+- 4b31ae1: A run that did not finish now says what you can do next, under "What you can do now" on its page: which test file no longer compiles and at which line, that starting the run again repairs it, which files are safe to delete when that does not help, when to change the model on the Set up screen, and for a run that ended in an error whether it was the key, the model's name, the quota or an address. Before, the page showed one sentence from the run's record and no next step.
+- 4b31ae1: The Set up screen, opened on a project that is already set up, shows the saved values and saves what you change. The form used to open empty, and a model name changed on it was not written unless a box at the foot of the screen was ticked ("Nothing needed to change"), so the next run used the old model. The model, the project key or story range, the application's address and the spend limit are now updated in the existing config file, and the rest of the file stays as it is. Keys, tokens and passwords are still never shown.
+- 4b31ae1: The tests a stopped run left behind can be repaired or replaced by the next run. When a run ended before running the tests it wrote, the next run for the same story was told to treat them as new, but once its design added a test case every one of them was locked: each correction was refused as "an existing test would lose an assertion", and the run ended blocked after two million tokens. That story's own scenarios and tests are no longer locked in such a run. Other stories' tests in the same files, and tests that did run, stay protected as before.
+
 ## 3.1.1
 
 ### Patch Changes

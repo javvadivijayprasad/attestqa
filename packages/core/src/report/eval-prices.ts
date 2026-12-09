@@ -81,7 +81,13 @@ export interface Usage {
   cacheCreationTokens: number;
 }
 
-/** The cost of a run's tokens on its model, or null when the table has no price for it. */
+/**
+ * The cost of a run's tokens on its model, or null when the table has no price for it.
+ *
+ * `inputTokens` here is the input WITHOUT its cache reads: the caller takes
+ * them out for a provider that counts them inside (`ledger/usage.ts`), or they
+ * would be charged twice.
+ */
 export function costUsd(model: string | null, u: Usage, prices: PriceTable): number | null {
   const p = model ? prices.usdPerMillion[model] : undefined;
   if (!p) return null;

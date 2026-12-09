@@ -272,6 +272,26 @@ export class FsTools implements ToolClient {
             `"old" appears ${hits} times in ${rel}, so this edit is ambiguous and nothing was ` +
               "written. Include the surrounding lines to make it unique.",
           );
+        // Half a comment line replaced by code leaves the other half as code.
+        //
+        // 20261209T162454Z (SCRUM-47): the generator's line was
+        // `// TODO: ambiguous visibility step: no POM field matched "the
+        // account menu". Add a locator field to the POM, or …`; the edit's
+        // `old` stopped at the closing quote and its `new` was an `expect`
+        // line. The file then read `await expect(…).toBeVisible();. Add a
+        // locator field to the POM, …`, did not compile, and no test ran
+        // again in that run or the next two. Nothing is written; the rest of
+        // the line is shown so the next edit can take the whole of it.
+        const leftover = CODE_FILE.test(rel)
+          ? commentRemainder(text, new RegExp(pattern, "g"), afterEol, every)
+          : undefined;
+        if (leftover !== undefined)
+          return fail(
+            `"old" ends in the middle of a comment line of ${rel} and "new" is code, so the rest ` +
+              "of that comment would be left behind as code and the file would no longer compile. " +
+              `Nothing was written. The rest of the line is: ${head(leftover, 300)}\n` +
+              'Send the edit again with the whole comment line in "old" (to the end of the line).',
+          );
         // A function replacer: with a string, `$&`, `$1` or `$$` in the new text
         // would be read as replacement patterns and the file would get
         // something other than what was asked for.
@@ -449,6 +469,40 @@ export function changedTests(rel: string, before: string, after: string): string
   }
   for (const title of was.keys()) if (!now.has(title)) out.push(title);
   return out;
+}
+
+/** Files where `//` starts a comment. */
+const CODE_FILE = /\.[cm]?[jt]sx?$/i;
+
+/**
+ * The text an edit would leave behind as code: the rest of a `//` comment line
+ * whose first part `old` matches, when what `new` puts before it is not a
+ * comment. Undefined when no match does that. Only whole-line comments are
+ * read; a comment after code on the same line is left to the compiler.
+ */
+export function commentRemainder(
+  text: string,
+  pattern: RegExp,
+  replacement: string,
+  every: boolean,
+): string | undefined {
+  for (const m of text.matchAll(pattern)) {
+    const start = m.index ?? 0;
+    const end = start + m[0].length;
+    const lineStart = text.lastIndexOf("\n", end - 1) + 1;
+    const eol = text.indexOf("\n", end);
+    const rest = text.slice(end, eol === -1 ? text.length : eol).replace(/\r$/, "");
+    const inComment = text.slice(lineStart, end).trimStart().startsWith("//");
+    if (inComment && rest.trim() !== "") {
+      // What stands before the rest once the edit is made: the last line of
+      // the kept text and the replacement.
+      const kept = text.slice(text.lastIndexOf("\n", start - 1) + 1, start) + replacement;
+      const lastLine = kept.slice(kept.lastIndexOf("\n") + 1);
+      if (!lastLine.trimStart().startsWith("//")) return rest.trim();
+    }
+    if (!every) break;
+  }
+  return undefined;
 }
 
 function escapeRegExp(s: string): string {

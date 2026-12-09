@@ -10,6 +10,8 @@ import {
   type DesignItem,
   type TestDesign,
 } from "../design/test-design.js";
+import { oncePerTurn } from "../ledger/replay.js";
+import { inputWithoutCacheReads } from "../ledger/usage.js";
 import type { AnyRunEvent } from "../types.js";
 import { completedCalls, successful } from "../verify/evidence.js";
 import { namesPassage, type GoldStory } from "./eval-gold.js";
@@ -244,7 +246,9 @@ export function runMetrics(
     cacheReadTokens: 0,
     cacheCreationTokens: 0,
   });
-  const byModel = new Map<string, { steps: number; usage: typeof usage }>();
+  // `billed` is the same usage with the cache reads taken out of the input
+  // where the provider counts them inside it: what the prices are charged on.
+  const byModel = new Map<string, { steps: number; usage: typeof usage; billed: typeof usage }>();
   const asked = new Map<string, { at: number; calls: Array<{ toolName: string }> }>();
   const decisions: RunMetrics["decisions"] = [];
   let waitMs = 0;
@@ -252,21 +256,27 @@ export function runMetrics(
   let denied = 0;
   let sentBack = 0;
   let planted = false;
+  const turn = oncePerTurn();
   for (const e of events) {
+    // A turn with several tool calls repeats its usage on each: count it once.
+    const counts = turn(e);
     if (e.kind === "inference") {
       const p = e.payload as {
         model: string;
+        provider?: string;
         toolName?: string | null;
         args?: unknown;
         usage: Partial<typeof usage>;
       };
       steps++;
-      const own = byModel.get(p.model) ?? { steps: 0, usage: zero() };
+      const own = byModel.get(p.model) ?? { steps: 0, usage: zero(), billed: zero() };
       byModel.set(p.model, own);
       own.steps++;
-      for (const k of Object.keys(usage) as Array<keyof typeof usage>) {
+      for (const k of counts ? (Object.keys(usage) as Array<keyof typeof usage>) : []) {
         usage[k] += p.usage[k] ?? 0;
         own.usage[k] += p.usage[k] ?? 0;
+        own.billed[k] +=
+          k === "inputTokens" ? inputWithoutCacheReads(p.usage, p.provider) : (p.usage[k] ?? 0);
       }
       // The run's model is the one that took most of its turns.
       model = [...byModel].sort((a, b) => b[1].steps - a[1].steps)[0]?.[0] ?? null;
@@ -435,7 +445,7 @@ export function runMetrics(
       if (byModel.size === 0) return null;
       let total = 0;
       for (const [name, own] of byModel) {
-        const c = costUsd(name, own.usage, opts.prices);
+        const c = costUsd(name, own.billed, opts.prices);
         // One model without a price leaves the run without a cost: part of a
         // cost reads as the cost.
         if (c === null) return null;

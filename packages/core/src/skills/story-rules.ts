@@ -2149,7 +2149,19 @@ function staleRerun(
 ): string | undefined {
   if (call.toolName !== "pw.run_tests") return;
   if (!isFullRun(call.args)) return;
-  const { lastFullRun, changed, retryOwed } = suiteChangedSinceLastFullRun(events);
+  const { lastFullRun, changed, retryOwed, uncompiled } = suiteChangedSinceLastFullRun(events);
+  // A spec that did not compile, asked for again with no file written since.
+  // Before `changed`: the edit that broke it is still "a change not yet run".
+  if (uncompiled !== undefined)
+    return (
+      "the spec did not compile in the last run, and no file has been written " +
+      "since, so this run would read the same file and stop at the same error:\n" +
+      uncompiled +
+      "\nNo test has run. The error names a line and a column: read the lines around it " +
+      "(fs.read_file with fromLine and toLine), correct what is there with fs.replace_in_file — " +
+      "usually the remains of the last edit, such as the rest of a comment line left behind as " +
+      "code — and the runtime runs the suite itself once the file has changed."
+    );
   if (lastFullRun === undefined || changed.length > 0) return;
   // The first failure, run again unchanged: what triage asks for, and what the
   // runtime does itself (`autoRun`). Refusing it here contradicted both.
@@ -3028,8 +3040,39 @@ function norm(s: string): string {
 }
 
 /** The scenarios of a feature file as `{ scenario, body }`, bodies whitespace-normalised. */
-export function lockedScenarios(feature: string): Array<{ scenario: string; body: string }> {
-  return [...scenarioBodies(feature)].map(([scenario, b]) => ({ scenario, body: norm(b.body) }));
+export function lockedScenarios(
+  feature: string,
+  /**
+   * A story whose scenarios are left out: the one this run is working on, when
+   * its tests on disk come from a run that stopped before running them. See
+   * `appendOnlySpec`, "the tests of a run that stopped".
+   */
+  exceptStory?: unknown,
+): Array<{ scenario: string; body: string }> {
+  const left = new Set(
+    exceptStory === undefined
+      ? []
+      : scenarioStoryTags(feature)
+          .filter((s) => includesId(s.stories, exceptStory))
+          .map((s) => s.scenario),
+  );
+  return [...scenarioBodies(feature)]
+    .filter(([scenario]) => !left.has(scenario))
+    .map(([scenario, b]) => ({ scenario, body: norm(b.body) }));
+}
+
+/**
+ * Titles of the tests in `spec` tagged for the story a stopped run left
+ * unfinished, when this run's route says so (`because.unverifiedTests`).
+ */
+function testsLeftByAStoppedRun(spec: string, events: AnyRunEvent[]): Set<string> {
+  const out = new Set<string>();
+  const left = asRecord(lastRouteBecause(events)?.["unverifiedTests"]);
+  const story = String(left?.["story"] ?? "").toUpperCase();
+  if (!left || !story) return out;
+  for (const title of testsByTitle(spec).keys())
+    if (tagsAbove(spec, title).includes(`@STORY:${story}`)) out.add(title);
+  return out;
 }
 
 /** True when a successful bdd2pw.analyze ran after the last write to this feature. */
@@ -3138,6 +3181,19 @@ export function appendOnlySpec(
   // line itself, was refused four times as an existing test losing an
   // assertion, and stayed red.
   for (const title of changedScenarioTitles(events)) own.add(title);
+  // The tests of a run that stopped. This story's tests were written by an
+  // earlier run that ended before it ran them on its last change: nothing has
+  // shown that they work, and what they assert may be the generator's outline
+  // or the remains of a broken edit. In 20261209T165228Z (SCRUM-47) the spec
+  // left by 20261209T162454Z held `await expect(…).toBeVisible();. Add a
+  // locator field to the POM, …` — half a comment as code. The route said
+  // "treated as new tests", the design added two items, the run was re-routed
+  // to "complete", and from then on every edit of those three tests was
+  // refused as an existing test losing an assertion, the removal of the
+  // broken half-line included: twenty refusals, 690,000 tokens, blocked.
+  // The rules that guard a NEW test (design claims, quarantine, the tests of
+  // other stories) still apply to them.
+  for (const title of testsLeftByAStoppedRun(before, events)) own.add(title);
   const lost: string[] = [];
   const weakened: string[] = [];
   for (const [title, body] of was) {
