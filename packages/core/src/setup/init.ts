@@ -72,7 +72,7 @@ export function modelRoute(raw: string): ModelRoute {
   return r as ModelRoute;
 }
 
-function modelBlock(o: Pick<InitOptions, "model" | "modelEndpoint" | "modelName">): string {
+export function modelBlock(o: Pick<InitOptions, "model" | "modelEndpoint" | "modelName">): string {
   const route = o.model ?? "anthropic";
   if (route === "anthropic")
     return `  # Claude with an Anthropic API key (ANTHROPIC_API_KEY in .env).

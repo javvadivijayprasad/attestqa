@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
+import { gunzipSync } from "node:zlib";
 import type { ChildProcess } from "node:child_process";
 import { chromium, type Browser, type Page } from "@playwright/test";
 import { startServer, type Serving } from "../src/serve/server.js";
@@ -94,8 +95,13 @@ describe.skipIf(!HAS_BROWSER)("the page in a browser", () => {
         ["setup", "Set up"],
       ] as const) {
         await page.goto(`${serving.url}#/${screen}`);
+        // Five seconds, not the default one: under the whole suite's load a screen
+        // has twice taken longer to draw (9 Dec 2026), and passed alone each time.
         await expect
-          .poll(() => page.locator("main h1").first().textContent())
+          .poll(() => page.locator("main h1").first().textContent(), {
+            timeout: 5000,
+            message: `the heading of #/${screen} at ${viewport.width}px`,
+          })
           .toBe(
             title === "Set up"
               ? "Set up this project"
@@ -103,7 +109,9 @@ describe.skipIf(!HAS_BROWSER)("the page in a browser", () => {
                 ? "Requirement documents"
                 : title,
           );
-        await expect.poll(() => page.locator("nav a[aria-current=page]").textContent()).toBe(title);
+        await expect
+          .poll(() => page.locator("nav a[aria-current=page]").textContent(), { timeout: 5000 })
+          .toBe(title);
         expect(await page.locator(".msg.bad").count()).toBe(0);
         expect(
           await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"),
@@ -399,6 +407,64 @@ describe.skipIf(!HAS_BROWSER)("the page in a browser: a project not set up yet",
     );
     await page.locator("#next-run").click();
     await page.waitForSelector("form#new-run");
+    await page.close();
+  }, 60000);
+
+  // 9 Dec 2026: back on Set up the form was empty, and a model name changed on it was
+  // not saved ("Nothing needed to change"), so the next run used the old model.
+  it("opened again, shows what is saved, and a changed model name is saved", async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await page.goto(serving.url + "#/setup");
+    await page.waitForSelector("form#setup");
+    expect(await page.inputValue("#tracker")).toBe("jira");
+    expect(await page.inputValue("#trackerUrl")).toBe("https://acme.atlassian.net");
+    expect(await page.inputValue("#scope")).toBe("SCRUM");
+    expect(await page.inputValue("#model")).toBe("openai");
+    expect(await page.inputValue("#modelName")).toBe("gpt-5.5");
+    expect(await page.inputValue("#appUrl")).toBe("https://www.saucedemo.com");
+    // A key, a token and a password are never shown again.
+    for (const secret of ["#trackerToken", "#modelKey", "#appPass"])
+      expect(await page.inputValue(secret)).toBe("");
+    expect(await page.content()).not.toMatch(/SECRET|secret_sauce/);
+
+    // Saved as shown: nothing changes.
+    const config = join(dir, "ai-quality.config.yaml");
+    const before = readFileSync(config, "utf8");
+    await page.locator("#save").click();
+    await page.locator(".msg.ok").waitFor();
+    expect(readFileSync(config, "utf8")).toBe(before);
+
+    // The model name changed: one line of the config changes.
+    await page.waitForSelector("form#setup");
+    await page.fill("#modelName", "gpt-4o");
+    await page.locator("#save").click();
+    await page.locator(".msg.ok", { hasText: "gpt-5.5 → gpt-4o" }).waitFor();
+    const after = readFileSync(config, "utf8");
+    expect(after).toContain("name: gpt-4o");
+    expect(after.replace("name: gpt-4o", "name: gpt-5.5")).toBe(before);
+    expect(await page.inputValue("#modelName")).toBe("gpt-4o");
+    await page.close();
+  }, 60000);
+
+  // The run of 9 Dec 2026 that broke its own spec, as its ledger recorded it.
+  it("a run that stopped says what a person can do now, and leads to Set up", async () => {
+    const run = "20261209T165228Z-1becdb0b";
+    mkdirSync(join(dir, ".aqa", "runs", run), { recursive: true });
+    writeFileSync(
+      join(dir, ".aqa", "runs", run, "events.jsonl"),
+      gunzipSync(readFileSync(join(__dirname, "fixtures", "ledgers", `${run}.jsonl.gz`))),
+    );
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await page.goto(serving.url + "#/run/" + run);
+    const steps = page.locator("#next-steps li");
+    await steps.first().waitFor();
+    expect(await steps.count()).toBe(4);
+    expect(await steps.nth(0).textContent()).toContain("no longer compiles");
+    expect(await steps.nth(3).textContent()).toContain("use a more capable model than gpt-5.5");
+    // No test ever ran in it, so there is no result table to qualify.
+    expect(await page.locator("#uncompiled").count()).toBe(0);
+    await page.locator("#open-setup").click();
+    await page.waitForSelector("form#setup");
     await page.close();
   }, 60000);
 });

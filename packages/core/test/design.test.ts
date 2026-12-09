@@ -578,3 +578,73 @@ describe("expect.poll counts as an assertion (20261019T181040Z)", () => {
     expect(assertionsOf(body)).toHaveLength(2);
   });
 });
+
+// 20261209T164224Z-e6041020 (SCRUM-47, Jira): the run was started with only "functional"
+// ticked, the model added items for two open bugs, and was sent back six times between
+// 'type "confirmation" is not in scope' and 'covers a bug, so its type must be "confirmation"'.
+describe("validateDesign — a bug's test when confirmation is not in scope for the run", () => {
+  const ONLY_FUNCTIONAL = ["functional"] as const;
+  const acs = ["AC-1", "AC-2", "AC-3", "AC-4"].map((ac, i) =>
+    item({ id: `D${i + 1}`, covers: ac, source: ac }),
+  );
+  const forBug = (type: string): Record<string, unknown> =>
+    item({
+      id: "D5",
+      covers: "bug #48",
+      type,
+      technique: "state-transition",
+      conditions: ["log out, then call the API with the old token"],
+      expected: "the logout completes; the old token is rejected",
+      source: "bug #48",
+      expectFail: true,
+    });
+  const excluded = [
+    { what: "bug #49", reason: "not this story" },
+    { what: "bug #50", reason: "not this story" },
+  ];
+
+  it("says one thing, with the way out, whichever type the item was given", () => {
+    for (const type of ["confirmation", "functional"]) {
+      const p = validateDesign(
+        parseDesign({ items: [...acs, forBug(type)], excluded }),
+        FACTS,
+        ONLY_FUNCTIONAL,
+      );
+      expect(p).toHaveLength(1);
+      expect(p[0]).toContain("D5: covers bug #48");
+      expect(p[0]).toContain('"confirmation" test, which is not in scope for this run');
+      expect(p[0]).toContain(
+        '{"what": "bug #48", "reason": "confirmation tests are not in scope for this run"}',
+      );
+      expect(p.join("\n")).not.toContain("so its type must be");
+      expect(p.join("\n")).not.toContain("is not in scope for this project");
+    }
+  });
+
+  it("is satisfied by doing what it says", () => {
+    const d = parseDesign({
+      items: acs,
+      excluded: [
+        ...excluded,
+        { what: "bug #48", reason: "confirmation tests are not in scope for this run" },
+      ],
+    });
+    expect(validateDesign(d, FACTS, ONLY_FUNCTIONAL)).toEqual([]);
+  });
+
+  it("does not offer a test for a bug nobody mentioned, only the exclusion", () => {
+    const p = validateDesign(parseDesign({ items: acs, excluded }), FACTS, ONLY_FUNCTIONAL);
+    expect(p).toHaveLength(1);
+    expect(p[0]).toContain('bug #48 [Active] is not listed in "excluded"');
+    expect(p[0]).not.toContain("add an item covering");
+  });
+
+  it("changes nothing when confirmation is in scope", () => {
+    const p = validateDesign(
+      parseDesign({ items: [...acs, forBug("functional")], excluded }),
+      FACTS,
+      ["functional", "confirmation"],
+    ).join("\n");
+    expect(p).toContain('covers bug #48, so its type must be "confirmation"');
+  });
+});

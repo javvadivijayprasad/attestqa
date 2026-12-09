@@ -982,6 +982,29 @@ export const CLIENT_SCRIPT = String.raw`
       for (var k = 0; k < p.needs.length; k++) box.appendChild(h("p", { text: p.needs[k] }));
       out.push(box);
     }
+    if (p.next && p.next.length) {
+      var todo = h("ol", { id: "next-steps" });
+      var setup = false;
+      for (var n = 0; n < p.next.length; n++) {
+        todo.appendChild(h("li", { text: p.next[n] }));
+        if (p.next[n].indexOf("Set up screen") !== -1) setup = true;
+      }
+      out.push(
+        h(
+          "div",
+          { class: "card" },
+          h("h3", { text: "What you can do now" }),
+          todo,
+          h(
+            "p",
+            null,
+            h("a", { class: "button primary", href: "#/new", id: "run-again", text: "Start a run" }),
+            setup ? " " : null,
+            setup ? h("a", { class: "button", href: "#/setup", id: "open-setup", text: "Open Set up" }) : null
+          )
+        )
+      );
+    }
     return out;
   }
   function resultsTable(r) {
@@ -1004,9 +1027,11 @@ export const CLIENT_SCRIPT = String.raw`
     table.appendChild(body);
     var line = count(r.passed) + " passed, " + count(r.failed) + " failed" + (r.skipped ? ", " + count(r.skipped) + " skipped" : "");
     if (r.runs > 1) line += " — the last of " + r.runs + " runs of the suite in this run";
+    if (r.checksAfter) line += "; " + count(r.checksAfter) + " run(s) of one test alone came after it and are not counted here";
     return [
       h("h2", { text: "Test results" }),
       h("p", null, status(r.green ? "passed" : "failed"), " " + line),
+      r.uncompiled ? h("p", { class: "warn", id: "uncompiled", text: "After this result the test file stopped compiling, so no test has run since: " + r.uncompiled.split("\n")[0] }) : null,
       h("div", { class: "scroll" }, table)
     ];
   }
@@ -1553,10 +1578,24 @@ export const CLIENT_SCRIPT = String.raw`
     gateway: "AQA_GATEWAY_API_KEY"
   };
   function setup() {
+    // The heading at once, as on every other screen; the form when its values have arrived.
+    main.appendChild(h("h1", { text: "Set up this project" }));
     return Promise.all([api("GET", "setup"), refreshState()]).then(function (got) {
       var st = got[0];
       function saved(name) {
         return st.envSet.indexOf(name) >= 0;
+      }
+      // What the files say now, on a project that is set up: shown in the fields, so a
+      // person sees what a run will use and changes only what should change. Never a key,
+      // a token or a password: those show only that one is saved.
+      var cur = st.current || null;
+      var OF_TRACKER = { trackerUrl: 1, project: 1, email: 1, scope: 1 };
+      var OF_MODEL = { modelName: 1, modelEndpoint: 1 };
+      function shown(id, type) {
+        if (!cur || type === "password" || typeof cur[id] !== "string") return "";
+        if (OF_TRACKER[id] && tracker.value !== cur.tracker) return "";
+        if (OF_MODEL[id] && model.value !== cur.model) return "";
+        return cur[id];
       }
       function field(id, label, type, name, placeholder, hint) {
         var has = name && saved(name);
@@ -1566,6 +1605,8 @@ export const CLIENT_SCRIPT = String.raw`
           autocomplete: type === "password" ? "new-password" : "off",
           placeholder: has ? "saved: leave empty to keep it" : placeholder || ""
         });
+        var now = shown(id, type);
+        if (now) input.value = now;
         return h(
           "div",
           null,
@@ -1578,7 +1619,6 @@ export const CLIENT_SCRIPT = String.raw`
         var el = document.getElementById(id);
         return el ? el.value.trim() : "";
       }
-      main.appendChild(h("h1", { text: "Set up this project" }));
       main.appendChild(
         h("p", {
           class: "sub",
@@ -1628,6 +1668,7 @@ export const CLIENT_SCRIPT = String.raw`
         h("option", { value: "jira", text: "Jira" })
       );
       if (saved("JIRA_BASE_URL") && !saved("AZURE_DEVOPS_ORG_URL")) tracker.value = "jira";
+      if (cur) tracker.value = cur.tracker;
       var trackerFields = h("div", { class: "grid" });
       var trackerOut = h("span", { id: "test-tracker" });
       function drawTracker() {
@@ -1675,6 +1716,7 @@ export const CLIENT_SCRIPT = String.raw`
           model.value = ROUTE_ORDER[r];
           break;
         }
+      if (cur && st.routes.indexOf(cur.model) >= 0) model.value = cur.model;
       var modelFields = h("div", { class: "grid" });
       var modelOut = h("span", { id: "test-model" });
       function drawModel() {
@@ -1711,7 +1753,7 @@ export const CLIENT_SCRIPT = String.raw`
       }
       model.addEventListener("change", drawModel);
       drawModel();
-      var tokens = h("input", { type: "number", id: "tokens", min: 10000, step: 10000, value: 1500000 });
+      var tokens = h("input", { type: "number", id: "tokens", min: 10000, step: 10000, value: cur ? cur.tokens : 1500000 });
       var testModel = h("button", { type: "button", id: "do-test-model", text: "Test the key" });
       form.appendChild(
         h(
@@ -1798,13 +1840,13 @@ export const CLIENT_SCRIPT = String.raw`
       tester(testApp, "app", appOut);
 
       // -- what will be written --
-      var replace = st.hasConfig ? tick("replaceConfig", "1", "Write the config file again from this screen", false, false, "it exists; unticked, it is left as it is") : null;
+      var replace = st.hasConfig ? tick("replaceConfig", "1", "Write the whole config file again from this screen", false, false, "unticked, only what you changed above is updated in it; ticked, changes made by hand or under Settings are lost") : null;
       var rows = h("table", null, h("tr", null, h("th", { text: "File" }), h("th", { text: "What" })));
       function row(file, what) {
         rows.appendChild(h("tr", null, h("td", { class: "mono", text: file }), h("td", { text: what })));
       }
       row(".env", "The keys and the addresses. A value already there is kept unless you type a new one; then the old file is kept beside it.");
-      row("ai-quality.config.yaml", st.hasConfig ? "Exists: left as it is unless you tick the box below." : "Tracker, model, story range, spend limit. Asks you before the tests first run, before a locator is changed and before anything is written to the tracker.");
+      row("ai-quality.config.yaml", st.hasConfig ? "Exists: the model, the stories it may work on, the application's address and the spend limit are updated in it when you change them above. Everything else in the file stays as it is." : "Tracker, model, story range, spend limit. Asks you before the tests first run, before a locator is changed and before anything is written to the tracker.");
       row("playwright.config.ts", st.hasPlaywrightConfig ? "Exists: left as it is." : "The browsers above; a screenshot, a video and a step recording kept for every failed test.");
       row(".gitignore", st.ignoresMissing.length === 0 ? "Already covers .env and .aqa/." : ".env and .aqa/ added.");
       // One button, and it only saves. "Save and start the first run" read as if a paid run

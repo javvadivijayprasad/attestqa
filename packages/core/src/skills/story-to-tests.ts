@@ -1588,7 +1588,12 @@ export function storyToTestsSkill(
       // place so the runtime and the gate can never disagree about whether a
       // run would see anything new. A filtered run belongs to the healer and
       // never counts as "the suite has run".
-      const { lastFullRun, changed, retryOwed, newFailures } = suiteChangedSinceLastFullRun(events);
+      const { lastFullRun, changed, retryOwed, newFailures, uncompiled } =
+        suiteChangedSinceLastFullRun(events);
+      // The last run stopped at a spec that does not compile and nothing has
+      // been written since: the same file gives the same error. The agent
+      // repairs it first; `staleRerun` refuses the model the same run.
+      if (uncompiled !== undefined) return undefined;
       // Tests written for an expectation the design approved in this run has
       // replaced: running them first only shows the old expectation failing,
       // and a text that is no longer on the page reads as a moved locator
@@ -1703,6 +1708,11 @@ export function storyToTestsSkill(
         if (missing.every((id) => before.has(id))) return undefined;
       }
       const unlocked = new Set(changed.map((c) => c.scenario));
+      // The tests on disk were left by a run that stopped before running them
+      // (the first route's `unverifiedTests`): this story's scenarios and
+      // tests are not locked, here or in a later re-route.
+      const leftBy = asRecord(last?.["unverifiedTests"]);
+      const leftStory = facts.story?.id;
       const adds =
         `the approved design adds ${missing.length} item(s) no scenario covers yet ` +
         `(${missing.join(", ")}) — add their scenarios and scaffold`;
@@ -1718,7 +1728,12 @@ export function storyToTestsSkill(
             ? `${adds}; and ${changes}`
             : missing.length > 0
               ? adds
-              : changes) + "; every other scenario stays as it is",
+              : changes) +
+          (leftBy
+            ? `; this story's scenarios and tests were left by run ${String(leftBy["runId"])}, ` +
+              "which stopped before running them, so they may be corrected or replaced"
+            : "") +
+          "; every other scenario stays as it is",
         // What is locked is what existed at THIS moment. Scenarios the run
         // adds afterwards for the new items stay its own to correct — and so
         // do the scenarios of the changed items, which are left out of it.
@@ -1735,7 +1750,12 @@ export function storyToTestsSkill(
               : {}),
           locked: completing
             ? (last?.["locked"] ?? [])
-            : lockedScenarios(featureText ?? "").filter((l) => !unlocked.has(l.scenario)),
+            : lockedScenarios(featureText ?? "", leftBy ? leftStory : undefined).filter(
+                (l) => !unlocked.has(l.scenario),
+              ),
+          ...(leftBy
+            ? { unverifiedTests: { runId: leftBy["runId"], story: String(leftStory ?? "") } }
+            : {}),
         },
         // Nothing is generated for a changed item: its scenario and its test
         // exist and are edited where they stand.
