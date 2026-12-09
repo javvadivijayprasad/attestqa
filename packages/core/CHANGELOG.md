@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.1.1
+
+### Patch Changes
+
+- 9088a73: The Documents screen, opened before the project is set up, now links to Set up beside "Set the project up first: there is no config file yet." The line alone did not say where to go.
+- d1315a6: Record that 3.1.0 shipped. `VERSIONS.md` shows 3.1.0 as current (npm and the Marketplace, 8 Dec 2026) and records its Zenodo DOI (10.5281/zenodo.24987403); both citation files carry the same DOI. The roadmap lists 3.1.0 as released and moves the performance smoke and guided exploration one release on (3.2.0, 3.3.0).
+- 9088a73: Testing a key on the Set up screen says why it was refused when the provider says so: "OpenAI refused the key: it has expired; create a new key". Before, an expired key and a mistyped one both read "refused the key", which looks like a fault in attestqa when the key is the one that worked the day before. Only the provider's short code is read; its sentence, which can quote part of the key, is never shown.
+- 9088a73: The Set up screen has one button, **Save**. "Save and start the first run" read as if a paid run began at once, and "Save only" beside it left a new user unsure which to press. After a save that leaves nothing missing, the screen offers the next step: start a run, or add requirement documents.
+- 9088a73: The Set up screen says a refused save at the field it is about, and moves there. A save with the project key left empty was refused with "say which stories it may work on" beside the button at the foot of a form longer than a screen, in the Azure DevOps wording although the Jira field is labelled "Project key it may work in". The refusal now uses the words of the field for the chosen tracker, is shown under that field, and the field gets the cursor. Found in the full test of 9 Dec 2026.
+
 ## 3.1.0
 
 ### Minor Changes
