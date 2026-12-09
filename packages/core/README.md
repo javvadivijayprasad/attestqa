@@ -272,7 +272,7 @@ Deliberate limits, not missing features:
 
 ## Status
 
-**attestqa 3.1.3 (9 December 2026).** Jira and Azure DevOps, any
+**attestqa 3.1 (December 2026).** Jira and Azure DevOps, any
 model your company uses, a local web page (`aqa serve`), the CLI and a VS Code extension. Stories run end to end against a live Jira
 project and OWASP Juice Shop; the runtime, governance rules, ledger, replay, coverage and verifier
 are covered by more than 750 tests, including a golden fixture that fails CI on any drift in the
