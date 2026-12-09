@@ -65,6 +65,8 @@ label.tick.off{color:var(--text-3)}
 input[type=text],input[type=password],input[type=number],select,textarea{width:100%;max-width:520px;padding:7px 9px;
 border:1px solid var(--line);border-radius:6px;background:var(--raised);color:var(--text);font:inherit}
 textarea{min-height:64px}
+input[aria-invalid=true]{border-color:var(--critical);outline:2px solid var(--critical);outline-offset:1px}
+p.bad{color:var(--critical);margin:4px 0 0}
 button{font:inherit;padding:7px 14px;border-radius:6px;border:1px solid var(--line);
 background:var(--raised);color:var(--text);cursor:pointer}
 button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-text);font-weight:600}

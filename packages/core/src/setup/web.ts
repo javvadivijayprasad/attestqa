@@ -145,7 +145,21 @@ export function setupState(workspace: string, configFile: string): SetupState {
 // Reading what the page sent
 // ---------------------------------------------------------------------------
 
-export class SetupError extends Error {}
+/**
+ * A value that will not do. `field` is the id of the input on the set-up screen
+ * it is about, when there is one: the page says it there and moves to it, so a
+ * person is not left looking for which of a dozen fields a line at the foot of
+ * the form meant (the full test of 9 Dec 2026: "say which stories it may work
+ * on", for a Jira field labelled "Project key it may work in").
+ */
+export class SetupError extends Error {
+  constructor(
+    message: string,
+    readonly field?: string,
+  ) {
+    super(message);
+  }
+}
 
 const text = (v: unknown, max = 2000): string => {
   if (v === undefined || v === null) return "";
@@ -394,15 +408,27 @@ export function saveSetup(
   let config = "";
   if (writeConfig) {
     const url = v.appUrl || held["AQA_APP_URL"] || "";
-    if (!url) throw new SetupError("give the address of the application under test");
-    if (!v.scope) throw new SetupError("say which stories it may work on");
+    if (!url) throw new SetupError("give the address of the application under test", "appUrl");
+    // In the words of the field itself, which differ by tracker.
+    if (!v.scope)
+      throw new SetupError(
+        v.tracker === "jira"
+          ? "give the Jira project key it may work in (for example SHOP)"
+          : "say which stories it may work on: one id or a range (for example 100-400)",
+        "scope",
+      );
+    try {
+      scopeEntry(v.tracker, v.scope);
+    } catch (e) {
+      throw new SetupError((e as Error).message, "scope");
+    }
     if ((v.model === "azure-openai" || v.model === "gateway") && !v.modelEndpoint)
-      throw new SetupError("give the address of the model");
+      throw new SetupError("give the address of the model", "modelEndpoint");
     if (
       (v.model === "azure-openai" || v.model === "gateway" || v.model === "openai") &&
       !v.modelName
     )
-      throw new SetupError("give the model's name");
+      throw new SetupError("give the model's name", "modelName");
     try {
       config = renderConfig({
         tracker: v.tracker,
@@ -420,10 +446,11 @@ export function saveSetup(
     try {
       scopeEntry(v.tracker, v.scope);
     } catch (e) {
-      throw new SetupError((e as Error).message);
+      throw new SetupError((e as Error).message, "scope");
     }
   }
-  if (!hadEnv && !v.appUrl) throw new SetupError("give the address of the application under test");
+  if (!hadEnv && !v.appUrl)
+    throw new SetupError("give the address of the application under test", "appUrl");
   const nextEnv = mergeEnv(
     hadEnv
       ? existingEnv
@@ -523,16 +550,36 @@ export interface TestResult {
 export type Fetcher = (
   url: string,
   init: { method: "GET"; headers: Record<string, string>; redirect: "manual"; signal: AbortSignal },
-) => Promise<{ status: number; headers: { get(name: string): string | null } }>;
+) => Promise<{
+  status: number;
+  headers: { get(name: string): string | null };
+  /** The answer's body, when it is JSON. Read only to say why a key was refused. */
+  json?: () => Promise<unknown>;
+}>;
 
 const no = (message: string): TestResult => ({ ok: "no", message });
+
+/**
+ * Why a provider refused a key, from the code in its answer. "Refused" alone
+ * reads as a fault here when the key is typed exactly as it was yesterday and
+ * has since expired (the full test of 9 Dec 2026).
+ */
+const REFUSED: Record<string, string> = {
+  expired_secret_key: "it has expired; create a new key",
+  invalid_api_key: "it is not a key this provider knows; check it was copied whole",
+  account_deactivated: "the account it belongs to is deactivated",
+};
+function whyRefused(code: string | undefined): string {
+  const why = code ? REFUSED[code] : undefined;
+  return why ? `: ${why}` : "";
+}
 const yes = (message: string): TestResult => ({ ok: "yes", message });
 
 async function get(
   fetcher: Fetcher,
   url: string,
   headers: Record<string, string>,
-): Promise<{ status: number; json: boolean } | { error: string }> {
+): Promise<{ status: number; json: boolean; code?: string } | { error: string }> {
   try {
     const r = await fetcher(url, {
       method: "GET",
@@ -540,7 +587,18 @@ async function get(
       redirect: "manual",
       signal: AbortSignal.timeout(10000),
     });
-    return { status: r.status, json: /json/i.test(r.headers.get("content-type") ?? "") };
+    const json = /json/i.test(r.headers.get("content-type") ?? "");
+    // Only the provider's short code is kept. Its sentence can quote part of the key.
+    let code: string | undefined;
+    if ((r.status === 401 || r.status === 403) && json && r.json) {
+      try {
+        const body = (await r.json()) as { error?: { code?: unknown } } | null;
+        if (typeof body?.error?.code === "string") code = body.error.code;
+      } catch {
+        /* no reason to give */
+      }
+    }
+    return { status: r.status, json, ...(code ? { code } : {}) };
   } catch (e) {
     const err = e as Error & { cause?: { code?: string } };
     if (err.name === "TimeoutError") return { error: "no answer in 10 seconds" };
@@ -726,7 +784,8 @@ async function ask(
     const r = await get(fetcher, url, headers);
     if ("error" in r) return no(`${name}: ${r.error}`);
     if (r.status === 200) return yes(`${name} accepted the key`);
-    if (r.status === 401 || r.status === 403) return no(`${name} refused the key`);
+    if (r.status === 401 || r.status === 403)
+      return no(`${name} refused the key${whyRefused(r.code)}`);
     if (v.model === "anthropic" || v.model === "openai")
       return no(`${name} answered HTTP ${r.status}`);
     // A gateway need not offer a list of models; the address answered, and that is all that can be said.

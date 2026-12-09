@@ -25,6 +25,8 @@ export const CLIENT_SCRIPT = String.raw`
   var reasons = {};
   var openEvents = {};
   var flash = "";
+  // After a set-up save that left nothing missing: offer what comes next.
+  var flashNext = false;
 
   function h(tag, attrs) {
     var el = document.createElement(tag);
@@ -62,7 +64,12 @@ export const CLIENT_SCRIPT = String.raw`
     }
     return fetch("/api/" + path, opt).then(function (r) {
       return r.json().then(function (j) {
-        if (!r.ok) throw new Error(j && j.message ? j.message : "the request failed (" + r.status + ")");
+        if (!r.ok) {
+          var err = new Error(j && j.message ? j.message : "the request failed (" + r.status + ")");
+          // The input a refusal is about, when the server names one.
+          if (j && j.field) err.field = j.field;
+          throw err;
+        }
         return j;
       });
     });
@@ -596,7 +603,10 @@ export const CLIENT_SCRIPT = String.raw`
         clear(box);
         if (said) box.appendChild(message(said, "ok"));
         said = "";
-        if (d.locked) box.appendChild(message(d.locked, "bad"));
+        if (d.locked)
+          box.appendChild(
+            h("div", { class: "msg bad", role: "alert" }, d.locked + " ", state && state.setupNeeded ? h("a", { href: "#/setup", id: "to-setup", text: "Set up this project" }) : null)
+          );
 
         // -- 1. where they are --
         var paths = h("textarea", { id: "doc-paths", placeholder: "docs/requirements", disabled: !!d.locked });
@@ -1577,7 +1587,19 @@ export const CLIENT_SCRIPT = String.raw`
         })
       );
       if (flash) main.appendChild(message(flash, "ok"));
+      if (flash && flashNext)
+        main.appendChild(
+          h(
+            "p",
+            { id: "setup-next" },
+            "The project is set up. Next: ",
+            h("a", { class: "button primary", href: "#/new", id: "next-run", text: "Start a run" }),
+            "  or  ",
+            h("a", { class: "button", href: "#/documents", id: "next-documents", text: "Add requirement documents" })
+          )
+        );
       flash = "";
+      flashNext = false;
 
       var folder = h("div", { class: "card" }, h("h2", { text: "1. Project folder" }));
       folder.appendChild(
@@ -1785,16 +1807,37 @@ export const CLIENT_SCRIPT = String.raw`
       row("ai-quality.config.yaml", st.hasConfig ? "Exists: left as it is unless you tick the box below." : "Tracker, model, story range, spend limit. Asks you before the tests first run, before a locator is changed and before anything is written to the tracker.");
       row("playwright.config.ts", st.hasPlaywrightConfig ? "Exists: left as it is." : "The browsers above; a screenshot, a video and a step recording kept for every failed test.");
       row(".gitignore", st.ignoresMissing.length === 0 ? "Already covers .env and .aqa/." : ".env and .aqa/ added.");
-      var saveStart = h("button", { type: "submit", class: "primary", id: "save-start", text: "Save and start the first run" });
-      var saveOnly = h("button", { type: "button", id: "save-only", text: "Save only" });
+      // One button, and it only saves. "Save and start the first run" read as if a paid run
+      // began at once; what comes next is offered after the save, at the top of this screen.
+      var saveButton = h("button", { type: "submit", class: "primary", id: "save", text: "Save" });
       var out = h("div", { id: "setup-out" });
       form.appendChild(
-        h("div", { class: "card" }, h("h2", { text: "What will be written" }), h("div", { class: "scroll" }, rows), replace, h("div", { class: "row" }, saveStart, saveOnly), out)
+        h("div", { class: "card" }, h("h2", { text: "What will be written" }), h("div", { class: "scroll" }, rows), replace, h("div", { class: "row" }, saveButton), out)
       );
-      function save(thenStart) {
+      // A refusal is said at the field it is about, and the page moves there: the form is
+      // longer than a screen, and a line beside the button does not say which field it means.
+      var marked = null;
+      function unmark() {
+        if (!marked) return;
+        marked.input.removeAttribute("aria-invalid");
+        if (marked.note.parentNode) marked.note.parentNode.removeChild(marked.note);
+        marked = null;
+      }
+      function mark(id, text) {
+        var input = document.getElementById(id);
+        if (!input || !input.parentNode) return false;
+        var note = h("p", { class: "bad", id: "field-problem", role: "alert", text: "Not saved: " + text + "." });
+        input.setAttribute("aria-invalid", "true");
+        input.parentNode.insertBefore(note, input.nextSibling);
+        marked = { input: input, note: note };
+        if (input.scrollIntoView) input.scrollIntoView({ block: "center" });
+        input.focus();
+        return true;
+      }
+      function save() {
         clear(out);
-        saveStart.disabled = true;
-        saveOnly.disabled = true;
+        unmark();
+        saveButton.disabled = true;
         api("POST", "setup/save", { values: values(), replaceConfig: ticked(form, "replaceConfig").length > 0 }).then(
           function (res) {
             var said = [];
@@ -1802,27 +1845,24 @@ export const CLIENT_SCRIPT = String.raw`
             if (res.notes.length) said.push(res.notes.join(". ") + ".");
             if (res.missing.length) said.push("Still empty in .env: " + res.missing.join(", ") + ".");
             flash = said.join(" ") || "Nothing needed to change.";
-            if (thenStart && res.missing.length === 0) location.hash = "#/new";
-            else
-              refreshState().then(function () {
-                // Opened with no screen named, the page was here only because nothing was set up.
-                if (route().name === "setup") show();
-                else location.hash = "#/setup";
-              });
+            flashNext = res.missing.length === 0;
+            refreshState().then(function () {
+              // Opened with no screen named, the page was here only because nothing was set up.
+              if (route().name === "setup") show();
+              else location.hash = "#/setup";
+              window.scrollTo(0, 0);
+            });
           },
           function (e) {
-            saveStart.disabled = false;
-            saveOnly.disabled = false;
-            out.appendChild(message(e.message, "bad"));
+            saveButton.disabled = false;
+            var pointed = e.field ? mark(e.field, e.message) : false;
+            out.appendChild(message(pointed ? "Not saved: " + e.message + "." : e.message, "bad"));
           }
         );
       }
       form.addEventListener("submit", function (ev) {
         ev.preventDefault();
-        save(true);
-      });
-      saveOnly.addEventListener("click", function () {
-        save(false);
+        save();
       });
       main.appendChild(form);
     });

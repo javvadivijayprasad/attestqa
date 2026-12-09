@@ -129,6 +129,8 @@ class HttpError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The input the message is about, when the page can point at it. */
+    readonly field?: string,
   ) {
     super(message);
   }
@@ -370,7 +372,7 @@ export async function startServer(opts: ServeOptions): Promise<Serving> {
           };
         }
       } catch (e) {
-        if (e instanceof SetupError) throw new HttpError(400, e.message);
+        if (e instanceof SetupError) throw new HttpError(400, e.message, e.field);
         throw e;
       }
     }
@@ -508,7 +510,9 @@ export async function startServer(opts: ServeOptions): Promise<Serving> {
         throw new HttpError(404, "not found");
       } catch (e) {
         const status = e instanceof HttpError ? e.status : 500;
-        if (!res.headersSent) send(res, status, { message: (e as Error).message });
+        const field = e instanceof HttpError ? e.field : undefined;
+        if (!res.headersSent)
+          send(res, status, { message: (e as Error).message, ...(field ? { field } : {}) });
         else res.end();
       }
     })();

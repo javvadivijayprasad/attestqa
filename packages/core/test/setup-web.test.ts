@@ -389,3 +389,92 @@ describe("set-up from the page: the server", () => {
       expect(r.text).not.toMatch(/SECRET|secret sauce/);
   });
 });
+
+// The full test of 9 Dec 2026, on a Playwright project of the user's own with Jira and an
+// OpenAI key that had expired overnight.
+describe("set-up from the page: a refusal a person can act on", () => {
+  const JIRA = {
+    ...TYPED,
+    tracker: "jira",
+    trackerUrl: "https://acme.atlassian.net",
+    email: "qa@acme.example",
+    trackerToken: "tok-SECRET-3",
+    scope: "SCRUM",
+  };
+  const refusal = (values: Record<string, unknown>): SetupError => {
+    const { dir, config } = folder();
+    try {
+      saveSetup(dir, config, readValues(values));
+    } catch (e) {
+      expect(readdirSync(dir)).toEqual([]);
+      return e as SetupError;
+    }
+    throw new Error("the save was not refused");
+  };
+
+  it("names the empty field in the words the screen uses for that tracker", () => {
+    const jira = refusal({ ...JIRA, scope: "" });
+    expect(jira.message).toBe("give the Jira project key it may work in (for example SHOP)");
+    expect(jira.field).toBe("scope");
+    const ado = refusal({ ...TYPED, scope: "" });
+    expect(ado.message).toContain("say which stories it may work on");
+    expect(ado.field).toBe("scope");
+  });
+
+  it("says which field every other refused value is in", () => {
+    expect(refusal({ ...JIRA, scope: "all of them" }).field).toBe("scope");
+    expect(refusal({ ...JIRA, appUrl: "" }).field).toBe("appUrl");
+    expect(refusal({ ...JIRA, modelName: "" }).field).toBe("modelName");
+    expect(refusal({ ...JIRA, model: "gateway", modelEndpoint: "" }).field).toBe("modelEndpoint");
+  });
+
+  it("sends the field with the 400, so the page can point at it", async () => {
+    const { dir, config } = folder();
+    const serving: Serving = await startServer({
+      ctx: { configFile: config, workspace: dir, ledgerRoot: join(dir, ".aqa") },
+      version: "9.9.9",
+      port: 0,
+    });
+    try {
+      const r = await fetch(serving.url + "api/setup/save", {
+        method: "POST",
+        headers: { "x-aqa-token": serving.token, "content-type": "application/json" },
+        body: JSON.stringify({ values: { ...JIRA, scope: "" } }),
+      });
+      expect(r.status).toBe(400);
+      expect(await r.json()).toEqual({
+        message: "give the Jira project key it may work in (for example SHOP)",
+        field: "scope",
+      });
+    } finally {
+      await serving.close();
+    }
+  });
+
+  it("says why a key was refused when the provider says so, and never repeats its sentence", async () => {
+    const { dir } = folder();
+    const refusing =
+      (code: string | undefined): Fetcher =>
+      async () => ({
+        status: 401,
+        headers: { get: () => "application/json" },
+        json: async () => ({
+          error: { message: "Incorrect API key provided: sk-SECRET-2", ...(code ? { code } : {}) },
+        }),
+      });
+    const openai = readValues(TYPED);
+    const expired = await testConnection("model", openai, dir, refusing("expired_secret_key"));
+    expect(expired).toEqual({
+      ok: "no",
+      message: "OpenAI refused the key: it has expired; create a new key",
+    });
+    const unknown = await testConnection("model", openai, dir, refusing("invalid_api_key"));
+    expect(unknown.message).toContain("not a key this provider knows");
+    // A code this version does not know, or none: the plain line, as before.
+    for (const code of ["something_new", undefined]) {
+      const r = await testConnection("model", openai, dir, refusing(code));
+      expect(r.message).toBe("OpenAI refused the key");
+    }
+    for (const r of [expired, unknown]) expect(r.message).not.toContain("SECRET");
+  });
+});
