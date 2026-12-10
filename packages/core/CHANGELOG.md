@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.1.5
+
+### Patch Changes
+
+- 93171b3: After a person approves the image of a visual test, the whole suite is run again. It was refused as unchanged, so the report still counted the visual test as failed although it passed.
+- 24aa646: Record that 3.1.4 shipped. `VERSIONS.md` shows 3.1.4 as current (npm and the Marketplace, 10 Dec 2026) with its Zenodo DOI (10.5281/zenodo.25028333); both citation files carry it, and the roadmap lists it as released.
+- 056d5fb: `aqa eval` knows the list prices of `gpt-5.5` and `gpt-4o` (read on 10 Dec 2026), so a run on either has a cost in the report without a `--prices` file.
+- 93171b3: A design no longer leaves out the responsive or the visual kind because no acceptance criterion mentions it: the method says what to design when nothing is known to change between widths, and that the image of a visual test need not exist yet.
+- 93171b3: A run the model provider's own safety check ended says so on its page, with what to do: start the run again, and change the model if it happens twice.
+- 93171b3: The tests a stopped run left can be repaired by the next run when that run only executes them. Removing stray text after an assertion, which kept the file from compiling, was refused as taking away an assertion, and the run ended blocked with no test run.
+- 93171b3: The token budget counts each turn's whole prompt and answer on every provider. A run on Claude (Anthropic or Bedrock) used to leave out the cached part of its prompt, so the same `budgets.tokens` let it go between 1.6 and 3.7 times further than a run on an OpenAI-format model. A Claude run now ends sooner for the same limit: raise `budgets.tokens` if a run that used to finish ends with status `budget`. The page's token totals use the same count.
+
 ## 3.1.4
 
 ### Patch Changes

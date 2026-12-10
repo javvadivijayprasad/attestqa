@@ -26,12 +26,25 @@ export interface PriceTable {
   usdPerMillion: Record<string, ModelPrice>;
 }
 
-/** The one price the project has used and checked: the model of the October evaluation. */
+/**
+ * The list prices of the models the project has run and checked: the model of
+ * the October evaluation, and the two OpenAI models of the end-to-end tests.
+ *
+ * `asOf` is the day the newest figure was read. OpenAI charges nothing extra
+ * to write its cache and reports no cache-write tokens, so that price is 0.
+ * A gpt-5.5 request of more than 272,000 input tokens is charged at a higher
+ * rate, which the table does not have: a run with such a request costs more
+ * than the report says.
+ */
 export const DEFAULT_PRICES: PriceTable = {
-  asOf: "2026-10-31",
-  source: "research/tools/cost.py (the October evaluation's list price)",
+  asOf: "2026-12-10",
+  source:
+    "claude-sonnet-4-6: research/tools/cost.py, read 2026-10-31; " +
+    "gpt-5.5 and gpt-4o: developers.openai.com/api/docs/pricing (standard), read 2026-12-10",
   usdPerMillion: {
     "claude-sonnet-4-6": { input: 3.0, output: 15.0, cacheRead: 0.3, cacheWrite: 3.75 },
+    "gpt-5.5": { input: 5.0, output: 30.0, cacheRead: 0.5, cacheWrite: 0 },
+    "gpt-4o": { input: 2.5, output: 10.0, cacheRead: 1.25, cacheWrite: 0 },
   },
 };
 

@@ -19,7 +19,7 @@ authors:
     orcid: "https://orcid.org/0009-0004-1192-6906"
     affiliation: "Independent Researcher, Plainsboro, NJ, USA"
     email: vijay@vijayjavvadiresearch.ai
-version: 3.1.4
+version: 3.1.5
 date-released: "2026-12-10"
 license: MIT
 repository-code: "https://github.com/javvadivijayprasad/attestqa"
@@ -29,6 +29,9 @@ identifiers:
   - type: doi
     value: 10.5281/zenodo.22758875
     description: "Concept DOI: all versions, resolves to the latest (Zenodo)"
+  - type: doi
+    value: 10.5281/zenodo.25072760
+    description: "Version 3.1.5 (Zenodo)"
   - type: doi
     value: 10.5281/zenodo.25028333
     description: "Version 3.1.4 (Zenodo)"

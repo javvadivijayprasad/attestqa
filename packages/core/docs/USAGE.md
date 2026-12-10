@@ -676,8 +676,9 @@ instruction followed, completion and value correctness not lower with the search
 refusal at least 80%, wrong refusal and stale passages at most 10%. Each is marked met, missed,
 or not measured. Exit 0 when no measured bar is missed, 3 when one is, 1 on an error.
 
-Cost needs a price for the model. The package knows one (`claude-sonnet-4-6`, as read on
-31 Oct 2026); for any other, the report leaves cost blank and says so, until you give a table. A
+Cost needs a price for the model. The package knows three list prices: `claude-sonnet-4-6` (read
+on 31 Oct 2026), and `gpt-5.5` and `gpt-4o` (read on 10 Dec 2026). For any other model the report
+leaves cost blank and says so, until you give a table; give one too when a price has changed. A
 run in which an agent had its own model (`agent.models`) is priced model by model, and has no cost
 until every one of its models has a price:
 
@@ -726,6 +727,14 @@ see what it tried.
 A story typically costs well under a dollar of model usage; a blocked run costs more than a
 successful one because each cycle re-reads the context. To spend less: lower `budgets.steps`, keep
 `scope.work_items` narrow, and use `--dry-run` after config changes.
+
+**What the token budget counts (3.1.5).** Each model turn counts its whole prompt and its answer
+against `budgets.tokens`, whether or not the provider read part of the prompt from its cache, and
+whichever provider it is. Before 3.1.5 a run on Claude (Anthropic or Bedrock) did not count the
+cached part, so the same limit let it go between 1.6 and 3.7 times further than a run on an
+OpenAI-format model. If you run on Claude and a run that used to finish now ends with status
+`budget`, raise `budgets.tokens` (or the spend limit on the Set up screen). The limit is a count of
+tokens, not of money: cached tokens are counted in full and charged at a fraction.
 
 **Keeping part of the budget for repairs.** A run has one budget of steps and tokens. A stage that
 gets stuck can spend all of it, and a locator that breaks afterwards then has no turn left to be

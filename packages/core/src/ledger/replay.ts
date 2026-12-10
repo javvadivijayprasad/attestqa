@@ -1,4 +1,4 @@
-import { inputWithCacheReads } from "./usage.js";
+import { inputWithCacheReads, tokensAgainstLimit } from "./usage.js";
 import type { AnyRunEvent } from "../types.js";
 
 /**
@@ -102,6 +102,8 @@ export interface ReplayStats {
    * (`ledger/usage.ts`): what the cache share is a share of.
    */
   inputWithCacheReads: number;
+  /** What the run's turns counted against its token limit (`ledger/usage.ts`). */
+  tokensAgainstLimit: number;
   wallMs: number;
   status: string;
 }
@@ -152,6 +154,7 @@ export function computeStats(events: AnyRunEvent[]): ReplayStats {
     cacheReadTokens: 0,
     cacheCreationTokens: 0,
     inputWithCacheReads: 0,
+    tokensAgainstLimit: 0,
     wallMs: first && last ? last.timestamp - first.timestamp : 0,
     status: "incomplete",
   };
@@ -167,6 +170,7 @@ export function computeStats(events: AnyRunEvent[]): ReplayStats {
         s.cacheReadTokens += e.payload.usage.cacheReadTokens ?? 0;
         s.cacheCreationTokens += e.payload.usage.cacheCreationTokens ?? 0;
         s.inputWithCacheReads += inputWithCacheReads(e.payload.usage, e.payload.provider);
+        s.tokensAgainstLimit += tokensAgainstLimit(e.payload.usage, e.payload.provider);
         break;
       case "call":
         s.calls++;

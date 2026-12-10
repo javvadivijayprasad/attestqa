@@ -1187,7 +1187,7 @@ export const CLIENT_SCRIPT = String.raw`
             tile(s.calls, "tool calls"),
             tile(s.refusals, "refused by a rule"),
             tile(s.approvals, "approvals"),
-            tile(s.inputTokens + s.outputTokens, "tokens"),
+            tile(s.tokensAgainstLimit, "tokens"),
             tile(Math.round(s.wallMs / 60000), "minutes")
           );
         });

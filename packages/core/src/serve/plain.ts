@@ -551,6 +551,22 @@ export function nextStepsOf(events: AnyRunEvent[], status: string): string[] {
           "billing and limits, and wait a few minutes.",
         again,
       ];
+    // 20261210T154102Z-87040179 (SCRUM-46): "openai gpt-5.5: Your request was
+    // flagged by our safety system." after the design was approved; the same
+    // story ran through when it was started again four minutes later.
+    if (
+      /flagged by (our|the) safety system|content[ _](management )?policy|content[ _]filter|safety (system|filter)/i.test(
+        summary,
+      )
+    )
+      return [
+        "The model provider declined one request of this run. That is the provider's own " +
+          "check on what it was sent, not a rule of attestqa, and the files the run wrote stay " +
+          "in the project.",
+        `${again} It goes on from those files, and a second run usually passes.`,
+        "If it ends the same way again, try another model on the Set up screen, and report the " +
+          "sentence above to the provider.",
+      ];
     if (
       /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ECONNRESET|fetch failed|could not be reached|network/i.test(
         summary,

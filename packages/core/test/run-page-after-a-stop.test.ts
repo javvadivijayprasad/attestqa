@@ -129,6 +129,26 @@ describe("what a person can do after a run that stopped", () => {
     ]);
   });
 
+  it("a request the provider's own safety check declined: start again (run 20261210T154102Z-87040179)", () => {
+    // The end of that run, as recorded.
+    const steps = nextStepsOf(
+      ended("error", "openai gpt-5.5: Your request was flagged by our safety system."),
+      "error",
+    );
+    expect(steps).toHaveLength(3);
+    expect(steps[0]).toContain("the provider's own check");
+    expect(steps[0]).toContain("not a rule of attestqa");
+    expect(steps[1]).toContain("Start the run again for the same story.");
+    expect(steps[2]).toContain("try another model on the Set up screen");
+    // Azure OpenAI's wording for the same thing.
+    expect(
+      nextStepsOf(
+        ended("error", "400 The response was filtered due to the content management policy"),
+        "error",
+      )[0],
+    ).toContain("the provider's own check");
+  });
+
   it("a run that used its budget, and an application address the run was refused", () => {
     expect(
       nextStepsOf(ended("budget", "token budget of 1500000 exhausted (1500210 used)"), "budget")[1],
