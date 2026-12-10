@@ -158,7 +158,7 @@ agent:
   prompt_version: aqa-prompt-v0.1.0
   budgets:
     steps: 60 # AQA_STEP_BUDGET
-    tokens: 1500000 # AQA_TOKEN_BUDGET
+    tokens: 1500000 # AQA_TOKEN_BUDGET; whole prompt + answer of each turn, cached or not (3.1.5)
     reserve: # optional; absent or zero keeps nothing, as before 3.0.0
       heal: { steps: 15, tokens: 200000 } # kept for the repair stage
     stages: # optional (3.0.0): the most one agent may use

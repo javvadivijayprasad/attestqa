@@ -128,6 +128,26 @@ function suiteWrite(c: { ok: boolean; toolName: string; args: Record<string, unk
   );
 }
 
+/**
+ * The images a person approved in this call (`pw.approve_snapshots`), by file.
+ *
+ * An approved image changes what a visual test is compared with as surely as
+ * an edit changes a spec: before it the test fails for want of an image, after
+ * it the test can pass. In 20261210T154656Z-376e1170 (SCRUM-46) three images
+ * were approved, the visual test then passed when run alone, and the full run
+ * was refused twice as "nothing in the suite has changed". The last full run
+ * stayed the one from before the approval, so the run's report listed the
+ * visual test as failed and counted 6 failures for 3.
+ */
+function approvedImages(c: { ok: boolean; toolName: string; result?: unknown }): string[] {
+  if (!c.ok || c.toolName !== "pw.approve_snapshots") return [];
+  const written = (c.result as { written?: unknown } | null | undefined)?.written;
+  if (!Array.isArray(written)) return [];
+  return written
+    .map((w) => String((w as { baseline?: unknown } | null)?.baseline ?? ""))
+    .filter(Boolean);
+}
+
 /** The compile error of the last unfiltered run, while nothing has been written after it. */
 function uncompiledAndUntouched(calls: ReturnType<typeof completedCalls>): string | undefined {
   const full = calls.filter((c) => c.toolName === "pw.run_tests" && isFullRun(c.args));
@@ -185,6 +205,10 @@ export function suiteChangedSinceLastFullRun(events: AnyRunEvent[]): RerunState 
   for (const c of calls)
     if (c.ok && c.toolName === "bdd2pw.scaffold" && c.eventId > last.eventId)
       changed.push(`spec regenerated from ${String(c.args["feature"] ?? "the feature file")}`);
+  // So does an image a person approved after it.
+  for (const c of calls)
+    if (c.eventId > last.eventId)
+      for (const image of approvedImages(c)) changed.push(`approved image ${image}`);
   type Triage = { attempt?: number; cleared?: boolean; verdicts?: Array<{ test?: unknown }> };
   const triages = events.filter((e) => e.kind === "triage");
   const triage = triages[triages.length - 1];
@@ -201,6 +225,7 @@ export function suiteChangedSinceLastFullRun(events: AnyRunEvent[]): RerunState 
         c.eventId > from &&
         c.eventId < to &&
         (c.toolName === "bdd2pw.scaffold" ||
+          approvedImages(c).length > 0 ||
           ((c.toolName === "fs.write_file" || c.toolName === "fs.replace_in_file") &&
             SUITE_FILE.test(String(c.args["path"] ?? "")))),
     );

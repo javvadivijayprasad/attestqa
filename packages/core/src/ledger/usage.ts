@@ -25,7 +25,9 @@
  */
 interface Recorded {
   inputTokens?: number;
+  outputTokens?: number;
   cacheReadTokens?: number;
+  cacheCreationTokens?: number;
 }
 
 /** The providers whose `inputTokens` already holds the tokens read from cache. */
@@ -52,4 +54,20 @@ export function inputWithCacheReads(usage: Recorded, provider: string | undefine
 export function inputWithoutCacheReads(usage: Recorded, provider: string | undefined): number {
   const input = usage.inputTokens ?? 0;
   return cacheInsideInput(provider) ? Math.max(0, input - (usage.cacheReadTokens ?? 0)) : input;
+}
+
+/**
+ * What a turn counts against the run's token limit: the whole prompt and the answer.
+ *
+ * The whole prompt is the same number whichever way the provider reports it:
+ * for the OpenAI wire format it is `inputTokens`; for Anthropic it is
+ * `inputTokens` with the tokens read from cache and the tokens written to it,
+ * which Anthropic reports beside. Until 3.1.5 the limit added `inputTokens` as
+ * reported, so the same work counted between 1.6 and 3.7 times less on a
+ * cached Anthropic run than on an OpenAI-format one (the seven recorded
+ * October runs), and one limit meant two different things.
+ */
+export function tokensAgainstLimit(usage: Recorded, provider: string | undefined): number {
+  const written = cacheInsideInput(provider) ? 0 : (usage.cacheCreationTokens ?? 0);
+  return inputWithCacheReads(usage, provider) + written + (usage.outputTokens ?? 0);
 }

@@ -1854,7 +1854,11 @@ function projectKindsText(types: readonly string[]): string {
        name each viewport as width x height — "viewport 390x844 (phone)",
        "viewport 768x1024 (tablet)", "viewport 1280x800 (desktop)" — and name
        only widths at which this story's page really differs. In rationale, say
-       what changes there (the menu collapses, the table becomes cards). The
+       what changes there (the menu collapses, the table becomes cards). When
+       you know of nothing that changes, the kind is still asked for: design it
+       at one phone width and one desktop width, and say in rationale what must
+       stay the same there (the controls this story uses are visible, the page
+       does not scroll sideways). The
        test sets the size itself, before it opens the page:
        await page.setViewportSize({ width: 390, height: 844 }) — and asserts
        what the layout must do: the control is visible and inside the viewport
@@ -1875,7 +1879,10 @@ function projectKindsText(types: readonly string[]): string {
        there, and the failure says in which browser.`);
   if (types.includes("visual"))
     blocks.push(`     - visual: the page, or one region of it, still looks like its approved
-       image. Covers "story" (or a criterion); source "agent.test_types". In
+       image. Covers "story" (or a criterion); source "agent.test_types". The
+       image need not exist yet and nobody has to have named it: choose a name
+       for the page this story is about, and the first run puts its picture to
+       a person. In
        conditions, name the image — "baseline checkout-summary.png" — and what
        is in it (the whole page, or which region), and anything that must be
        held still for the picture to be the same twice (a fixed viewport,

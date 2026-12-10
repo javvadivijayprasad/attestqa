@@ -445,7 +445,7 @@ export function usualRun(ctx: ServeContext): { runs: number; tokens: number; min
     [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0;
   return {
     runs: done.length,
-    tokens: middle(done.map((s) => s.inputTokens + s.outputTokens)),
+    tokens: middle(done.map((s) => s.tokensAgainstLimit)),
     minutes: Math.max(1, Math.round(middle(done.map((s) => s.wallMs)) / 60000)),
   };
 }
