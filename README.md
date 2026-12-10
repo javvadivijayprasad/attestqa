@@ -2,7 +2,7 @@
 
 Governed, open-source end-to-end testing for any website. A model your company already pays for writes and runs ordinary Playwright tests in a folder you own, and attestqa refuses — in code, not in a prompt — to make a failing test pass by weakening it. Every step is written to a ledger you can audit.
 
-Status: **v3.1.2** (9 Dec 2026) — the engine and CLI are on npm as `attestqa`, the extension is on
+Status: **v3.1.4** (10 Dec 2026) — the engine and CLI are on npm as `attestqa`, the extension is on
 the VS Code Marketplace as `attestqa-vscode`, and the Bedrock and company sign-in plug-ins are on npm
 under `@attestqa/`. What is published where is in [VERSIONS.md](packages/core/docs/VERSIONS.md). The
 design set was approved on 10 October 2026 and is the frozen baseline in `Docs/baseline/`
@@ -10,6 +10,8 @@ design set was approved on 10 October 2026 and is the frozen baseline in `Docs/b
 
 ## Start here
 
+- **[Watch the demo](https://www.youtube.com/watch?v=9fXSTbAw9Sg&t=5s)** — a story in Jira becomes approved test cases, Playwright
+  tests, results in three browsers and a filed bug, in a project that was not attestqa's own.
 - **[User guide](packages/core/docs/USAGE.md)** — install, set up a project, run a story from Jira or
   Azure DevOps, approve the design, read coverage and the ledger, use it from VS Code.
 - **[Roadmap](ROADMAP.md)** — what ships each month, and the later stages (API, web version,

@@ -33,6 +33,79 @@ aqa: checks passed — the run did what this story needed
 
 Also in VS Code: install **attestqa** from the Marketplace (publisher `vijaypjavvadi`).
 
+## See it work
+
+[![Watch the attestqa demo on YouTube](https://img.youtube.com/vi/9fXSTbAw9Sg/hqdefault.jpg)](https://www.youtube.com/watch?v=9fXSTbAw9Sg&t=5s)
+
+**[Watch the demo on YouTube](https://www.youtube.com/watch?v=9fXSTbAw9Sg&t=5s)**: an existing Playwright project, a story in Jira with
+three acceptance criteria, and what attestqa does with it — test cases for approval, Playwright
+tests, a run in three browsers, and a bug filed with its evidence.
+
+## How to use it
+
+You need **Node 20 or later**, a **Playwright project** for the site you test (or an empty folder:
+Set up can write the Playwright config), a **story** in Jira or Azure DevOps with acceptance
+criteria, a **key for an AI model** (OpenAI, Claude, Azure OpenAI, a company gateway, or Copilot
+through VS Code), and a **test login** for the application.
+
+**1. Install it in your Playwright project.**
+
+```bash
+cd my-playwright-project
+npm install -D attestqa
+```
+
+**2. Start the local page.**
+
+```bash
+npx aqa serve
+```
+
+It opens in your browser at `http://127.0.0.1:4317/`. The page is on your machine only; it does
+not listen on the network.
+
+**3. Set up, the first time.** The page opens on **Set up**. Fill in three things, and press the
+test button beside each to check it before you save:
+
+- where the stories are: Jira or Azure DevOps, its address, your account and its token;
+- the AI model: the provider, the model and its key;
+- the application under test: its address and a test account.
+
+**Save** writes `ai-quality.config.yaml` and a `.env` file. Keys are kept in `.env` only, which
+git is told to ignore, and the page never shows a saved key again.
+
+**4. Optional: requirement documents.** On **Documents**, name the folders that hold your
+specifications (Markdown, text or Word). A run can then look up a rule in them, such as the exact
+wording of a message.
+
+**5. Start a run.** On **New run**, type the story's number and choose **Find the story**. The
+story is shown back to you, so a wrong number is seen before anything is spent. Tick the kinds of
+test you want, read **What will happen**, and start.
+
+**6. Approve.** The run stops and asks you at each step that matters:
+
+- the **test cases**, as Given / When / Then, before any file is written;
+- the **tests**, before they are run: each scenario and what its script checks;
+- a **bug**, before it is filed in your tracker.
+
+Nothing is written, run or filed until you approve it.
+
+**7. Read the result.** The run's page shows each test in each browser. **Open the Playwright
+report** opens Playwright's own report, and **Coverage** shows, for each story, its test cases, the
+test for each and the last result. When a test fails because the application is wrong, attestqa
+does not change the test: it proposes a bug, with the screenshot, video and trace.
+
+**If a run stops before the end**, its page says why under **What you can do now**: which file to
+look at, what to delete, when to change the model, or what to correct on Set up. Then run the
+story again.
+
+**What a run costs** depends on the model you choose; you pay your model provider, not attestqa.
+See [Cost](docs/USAGE.md#7-cost) in the user guide. Each run has a token limit that is set before
+it starts.
+
+Prefer the terminal, VS Code or CI? All three are in the [user guide](docs/USAGE.md), and the
+terminal route is below.
+
 ---
 
 ## Why this exists
@@ -99,6 +172,14 @@ by stage, is in [ENGINE_MAP.md](docs/ENGINE_MAP.md).
 
 Requires Node 20+. Everything else attestqa uses (packages, services, the evaluation apps) is listed in [DEPENDENCIES.md](https://github.com/javvadivijayprasad/attestqa/blob/main/DEPENDENCIES.md).
 
+In a project (as in "How to use it" above; run the command as `npx aqa`):
+
+```bash
+npm install -D attestqa
+```
+
+Or once for the whole machine, for the terminal route:
+
 ```bash
 npm install -g attestqa
 aqa --version
@@ -114,9 +195,9 @@ cd attestqa && npm ci && npm run build
 node dist/cli.js --help
 ```
 
-## Five-minute start
+## From the terminal
 
-The full walk-through, for Jira and Azure DevOps, is the [user guide](docs/USAGE.md). In short:
+The same work without the page. The full walk-through, for Jira and Azure DevOps, is the [user guide](docs/USAGE.md). In short:
 
 1. **A Playwright project** for the site under test, whose `playwright.config.ts` reads
    `baseURL` from `AQA_APP_URL`. attestqa writes into it and nowhere else.
@@ -191,8 +272,8 @@ Deliberate limits, not missing features:
 
 ## Status
 
-**attestqa 2.0.2 (November 2026; 2.0.1 on npm since 22 Oct).** Jira and Azure DevOps, any
-model your company uses, the CLI and a VS Code extension. Stories run end to end against a live Jira
+**attestqa 3.1 (December 2026).** Jira and Azure DevOps, any
+model your company uses, a local web page (`aqa serve`), the CLI and a VS Code extension. Stories run end to end against a live Jira
 project and OWASP Juice Shop; the runtime, governance rules, ledger, replay, coverage and verifier
 are covered by more than 750 tests, including a golden fixture that fails CI on any drift in the
 event shapes. What comes next is in the
