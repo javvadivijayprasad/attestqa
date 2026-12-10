@@ -2066,6 +2066,16 @@ function writeOnExecutePath(
   // found in the file is protected; what it added a minute ago is its own
   // draft. The weakening guards still judge every assertion it touches.
   const ownLines = linesAddedThisRun(path, events);
+  // So can the lines of tests a stopped run left. The route says of them
+  // "treated as new tests": no run has shown that they work. In
+  // 20261210T154102Z-28f6dfa2 (SCRUM-47, route B) the spec left by
+  // 20261209T165228Z did not compile, because two lines read
+  // `await expect(…).toBeVisible();. Add a locator field to the POM, …`. The
+  // agent proposed five times to take the stray text away and keep each
+  // assertion as it was, and each was refused here as taking away an
+  // assertion; the run ended blocked with no test run. 3.1.2 opened the same
+  // tests on the "complete" route (`appendOnlySpec`) and left this rule out.
+  for (const l of linesOfTestsLeftByAStoppedRun(before, events)) ownLines.add(l);
   const gone = removedLines(before, after).filter((l) => !isComment(l) && !ownLines.has(l));
   // An assertion is a claim even when it names a locator. "Contains a locator"
   // used to make any line repairable, so `expect(page.getByText("x"))…` could be
@@ -3072,6 +3082,26 @@ function testsLeftByAStoppedRun(spec: string, events: AnyRunEvent[]): Set<string
   if (!left || !story) return out;
   for (const title of testsByTitle(spec).keys())
     if (tagsAbove(spec, title).includes(`@STORY:${story}`)) out.add(title);
+  return out;
+}
+
+/**
+ * The lines of the tests in `spec` that a stopped run left, on the first route.
+ *
+ * The first route records `unverifiedTests` without a story (it is the route's
+ * own, `because.story`); the re-route to "complete" writes the story in.
+ */
+function linesOfTestsLeftByAStoppedRun(spec: string, events: AnyRunEvent[]): Set<string> {
+  const out = new Set<string>();
+  const because = lastRouteBecause(events);
+  const left = asRecord(because?.["unverifiedTests"]);
+  if (!left) return out;
+  const story = String(left["story"] ?? because?.["story"] ?? "").toUpperCase();
+  if (!story) return out;
+  for (const [title, body] of testsByTitle(spec)) {
+    if (!tagsAbove(spec, title).includes(`@STORY:${story}`)) continue;
+    for (const l of body.split("\n")) if (l.trim() !== "") out.add(l.trim());
+  }
   return out;
 }
 

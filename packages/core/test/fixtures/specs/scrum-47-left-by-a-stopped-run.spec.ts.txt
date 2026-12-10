@@ -1,0 +1,161 @@
+import { test, expect } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { LoginPage } from "../pages/login.page";
+
+test.describe("Customer is told why they could not sign in", () => {
+
+  // @story:SCRUM-47
+  // @ac:1
+  // @design:D1
+  // @type:functional
+  // @technique:equivalence-partitioning
+  test("AC-1", async ({ page }, testInfo) => {
+    const loginPage = new LoginPage(page);
+
+    await test.step("Given I am on the login page", async () => {
+      // @bdd2pw lane=rule rule=rule-26
+      await loginPage.goto();
+    });
+
+    await test.step("When I find the Username field and enter \"valid_user\"", async () => {
+      // @bdd2pw lane=todo
+      await loginPage.username.fill('valid_user'); await expect(loginPage.username).toHaveValue('valid_user');
+    });
+
+    await test.step("And I leave the Password field empty", async () => {
+      // @bdd2pw lane=rule rule=rule-44
+      // intentionally left empty: Password
+    });
+
+    await test.step("And I click \"Login\"", async () => {
+      // @bdd2pw lane=rule rule=rule-30
+      await loginPage.login.click();
+    });
+
+    await test.step("Then the page displays \"Epic sadface: Password is required\"", async () => {
+      // @bdd2pw lane=rule rule=rule-50
+      await expect(loginPage.page.getByText("Epic sadface: Password is required").first()).toBeVisible();
+    });
+  });
+
+  // @story:SCRUM-47
+  // @ac:2
+  // @design:D2
+  // @type:functional
+  // @technique:equivalence-partitioning
+  test("AC-2", async ({ page }, testInfo) => {
+    const loginPage = new LoginPage(page);
+
+    await test.step("Given I am on the login page", async () => {
+      // @bdd2pw lane=rule rule=rule-26
+      await loginPage.goto();
+    });
+
+    await test.step("When I find the Username field and enter \"locked_out_user\"", async () => {
+      // @bdd2pw lane=todo
+      await loginPage.username.fill('locked_out_user'); await expect(loginPage.username).toHaveValue('locked_out_user');
+    });
+
+    await test.step("And I find the Password field and enter \"any_password\"", async () => {
+      // @bdd2pw lane=todo
+      await loginPage.password.fill('any_password'); await expect(loginPage.password).toHaveValue('any_password');
+    });
+
+    await test.step("And I click \"Login\"", async () => {
+      // @bdd2pw lane=rule rule=rule-30
+      await loginPage.login.click();
+    });
+
+    await test.step("Then the page displays \"Epic sadface: Sorry, this user has been locked out.\"", async () => {
+      // @bdd2pw lane=rule rule=rule-50
+      await expect(loginPage.page.getByText("Epic sadface: Sorry, this user has been locked out.").first()).toBeVisible();
+    });
+  });
+
+  // @story:SCRUM-47
+  // @ac:3
+  // @design:D3
+  // @type:functional
+  // @technique:equivalence-partitioning
+  test("AC-3", async ({ page }, testInfo) => {
+    const loginPage = new LoginPage(page);
+
+    await test.step("Given I am on the login page", async () => {
+      // @bdd2pw lane=rule rule=rule-26
+      await loginPage.goto();
+    });
+
+    await test.step("When I find the Username field and enter \"STANDARD_USER\"", async () => {
+      // @bdd2pw lane=todo
+      await loginPage.username.fill('STANDARD_USER'); await expect(loginPage.username).toHaveValue('STANDARD_USER');
+    });
+
+    await test.step("And I find the Password field and enter \"valid_password\"", async () => {
+      // @bdd2pw lane=todo
+      await loginPage.password.fill('valid_password'); await expect(loginPage.password).toHaveValue('valid_password');
+    });
+
+    await test.step("And I click \"Login\"", async () => {
+      // @bdd2pw lane=rule rule=rule-30
+      await loginPage.login.click();
+    });
+
+    await test.step("Then the account menu is displayed", async () => {
+      // @bdd2pw lane=todo
+      await expect(loginPage.accountMenu).toBeVisible();. Add a locator field to the POM, or hand-edit the spec to point at the right element. (bdd2pw will not synthesise a URL regex from a prose noun — that produced always-failing tests in v3.0.0 and earlier.)
+    });
+
+    await test.step("And the product list is displayed", async () => {
+      // @bdd2pw lane=todo
+      await expect(loginPage.productList).toBeVisible();. Add a locator field to the POM, or hand-edit the spec to point at the right element. (bdd2pw will not synthesise a URL regex from a prose noun — that produced always-failing tests in v3.0.0 and earlier.)
+    });
+  });
+
+  // @story:SCRUM-47
+  // @ac:2
+  // @design:D4
+  // @type:security
+  // @technique:equivalence-partitioning
+  test("AC-2 security", async ({ page }, testInfo) => {
+    const loginPage = new LoginPage(page);
+
+    await test.step("Given I am on the login page", async () => {
+      await loginPage.goto();
+    });
+
+    await test.step("When I find the Username field and enter \"locked_out_user\"", async () => {
+      await loginPage.username.fill('locked_out_user');
+      await expect(loginPage.username).toHaveValue('locked_out_user');
+    });
+
+    await test.step("And I find the Password field and enter \"any_password\"", async () => {
+      await loginPage.password.fill('any_password');
+      await expect(loginPage.password).toHaveValue('any_password');
+    });
+
+    await test.step("And I click \"Login\"", async () => {
+      await loginPage.login.click();
+    });
+
+    await test.step("Then the page displays \"Epic sadface: Sorry, this user has been locked out.\"", async () => {
+      await expect(loginPage.page.getByText("Epic sadface: Sorry, this user has been locked out.").first()).toBeVisible();
+    });
+  });
+
+  // @story:SCRUM-47
+  // @design:D5
+  // @type:accessibility
+  // @technique:checklist-based
+  test("Accessibility", async ({ page }, testInfo) => {
+    const loginPage = new LoginPage(page);
+
+    await test.step("Given I am on the login page", async () => {
+      await loginPage.goto();
+    });
+
+    await test.step("Then the page passes axe accessibility checks", async () => {
+      const axeResults = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+      expect(axeResults.violations.map((v) => v.id).sort(), `axe violations: ${JSON.stringify(axeResults.violations, null, 2)}`).toEqual([]);
+    });
+  });
+});

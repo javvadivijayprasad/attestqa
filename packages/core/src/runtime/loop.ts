@@ -35,6 +35,7 @@ import {
   repairNote,
   repairQuestion,
 } from "../heal/repair-approval.js";
+import { tokensAgainstLimit } from "../ledger/usage.js";
 import type { HistoryItem, ModelClient, ProposedCall } from "./model.js";
 import type { ToolClient, ToolDescriptor } from "./tools.js";
 import { splitQualified } from "./tools.js";
@@ -876,8 +877,9 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
       history,
     }).input;
     const plan = await model.plan(planInput);
-    tokens += plan.usage.inputTokens + plan.usage.outputTokens;
-    usedBy.other.tokens += plan.usage.inputTokens + plan.usage.outputTokens;
+    const planTokens = tokensAgainstLimit(plan.usage, model.provider);
+    tokens += planTokens;
+    usedBy.other.tokens += planTokens;
     ledger.append("plan", { steps: plan.steps }, clock.now());
 
     // ---- cycles ------------------------------------------------------------
@@ -1032,9 +1034,10 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
       ledger.append("context", built.event, clock.now());
 
       const decision = await turnModel.decide(built.input);
-      tokens += decision.usage.inputTokens + decision.usage.outputTokens;
-      usedBy[spender].tokens += decision.usage.inputTokens + decision.usage.outputTokens;
-      mine.tokens += decision.usage.inputTokens + decision.usage.outputTokens;
+      const turnTokens = tokensAgainstLimit(decision.usage, turnModel.provider);
+      tokens += turnTokens;
+      usedBy[spender].tokens += turnTokens;
+      mine.tokens += turnTokens;
       if (decision.note) notes.push(decision.note);
 
       // Goal reached → verify.

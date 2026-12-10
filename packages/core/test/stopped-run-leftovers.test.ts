@@ -333,3 +333,72 @@ describe("what stays protected", () => {
     ).toMatch(/would lose an assertion/);
   });
 });
+
+/**
+ * 3.1.5. The same tests, met by a run that stayed on the execute route
+ * (20261210T154102Z-28f6dfa2, SCRUM-47, gpt-5.5, 10 Dec 2026): the design asked
+ * for nothing new, so there was no re-route, and the rule of the execute route
+ * still read the tests as proven. The spec did not compile (105:56); five edits
+ * that took the stray text away and kept each assertion were refused, and the
+ * run ended blocked after two minutes with no test run.
+ */
+describe("on the execute route too, the tests a stopped run left can be repaired", () => {
+  const events = ledger("20261210T154102Z-28f6dfa2");
+  const proposed = (eventId: number) => ({
+    toolName: "fs.replace_in_file",
+    args: args(events, eventId),
+  });
+  /** The project as the run found it: the spec the stopped run left, which the run read in parts. */
+  function workspace(): { workspaceDir: string } {
+    const ws = mkdtempSync(join(tmpdir(), "aqa-left-on-b-"));
+    mkdirSync(join(ws, "tests"), { recursive: true });
+    writeFileSync(
+      join(ws, SPEC),
+      readFileSync(
+        join(__dirname, "fixtures", "specs", "scrum-47-left-by-a-stopped-run.spec.ts.txt"),
+        "utf8",
+      ),
+    );
+    return { workspaceDir: ws };
+  }
+
+  it("was on the execute route, told that the tests had never run (event 13)", () => {
+    const route = payload(events, 13);
+    expect(route["path"]).toBe("B");
+    expect(asRecord(route["because"])?.["unverifiedTests"]).toEqual({
+      runId: "20261209T165228Z-1becdb0b",
+    });
+  });
+
+  it("as recorded: the suite did not compile and each repair was refused", () => {
+    expect(JSON.stringify(payload(events, 42))).toContain("Unexpected token (105:56)");
+    for (const at of [69, 70, 73, 76]) {
+      const p = payload(events, at);
+      expect(p["decision"], `event ${at}`).toBe("refuse");
+      expect(String(p["reason"])).toMatch(/takes away \d line\(s\) that are neither/);
+    }
+    expect(payload(events, 82)["status"]).toBe("blocked");
+  });
+
+  it("lets the stray text be taken away (the edits of events 67, 68, 72, 75 and 78)", () => {
+    for (const at of [67, 68, 72, 75, 78]) {
+      const call = proposed(at);
+      expect(String(call.args["old"]), `event ${at}`).toContain("Add a locator field to the POM");
+      expect(storyRefusal(call, before(events, at), workspace()), `event ${at}`).toBeUndefined();
+    }
+  });
+
+  it("still refuses the same edits when the story's tests DID run before", () => {
+    // The same record, with the route not saying the tests were left by a stopped run.
+    const proven = events.map((e) => {
+      if (e.kind !== "route") return e;
+      const p = e.payload as unknown as Record<string, unknown>;
+      const because = { ...(asRecord(p["because"]) ?? {}) };
+      delete because["unverifiedTests"];
+      return { ...e, payload: { ...p, because } } as unknown as AnyRunEvent;
+    });
+    expect(storyRefusal(proposed(67), before(proven, 67), workspace())).toMatch(
+      /takes away 1 line\(s\) that are neither/,
+    );
+  });
+});
