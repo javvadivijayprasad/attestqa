@@ -84,6 +84,8 @@ From a user story in **Jira or Azure DevOps** to governed Playwright tests.
   repaired by the next run, a run that stopped says what to do next (which file, what to delete,
   when to change the model, what to correct on Set up), the result shown is the whole suite's,
   and Set up shows and saves values on a project that is already set up.
+- **3.1.3** (9 Dec 2026) — what the reports say a run used: token totals count each model turn
+  once, and the cache share and the cost are right for OpenAI-format models.
 
 ### 3.0.0, one release for five planned ones
 
