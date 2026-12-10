@@ -676,8 +676,9 @@ instruction followed, completion and value correctness not lower with the search
 refusal at least 80%, wrong refusal and stale passages at most 10%. Each is marked met, missed,
 or not measured. Exit 0 when no measured bar is missed, 3 when one is, 1 on an error.
 
-Cost needs a price for the model. The package knows one (`claude-sonnet-4-6`, as read on
-31 Oct 2026); for any other, the report leaves cost blank and says so, until you give a table. A
+Cost needs a price for the model. The package knows three list prices: `claude-sonnet-4-6` (read
+on 31 Oct 2026), and `gpt-5.5` and `gpt-4o` (read on 10 Dec 2026). For any other model the report
+leaves cost blank and says so, until you give a table; give one too when a price has changed. A
 run in which an agent had its own model (`agent.models`) is priced model by model, and has no cost
 until every one of its models has a price:
 

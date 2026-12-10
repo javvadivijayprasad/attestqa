@@ -597,7 +597,9 @@ describe("one run, measured from its ledger", () => {
   it("has no cost for a model the price table does not have", () => {
     const u = { inputTokens: 1e6, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0 };
     expect(costUsd("claude-sonnet-4-6", u, DEFAULT_PRICES)).toBe(3);
-    expect(costUsd("gpt-5.5", u, DEFAULT_PRICES)).toBeNull();
+    expect(costUsd("gpt-5.5", u, DEFAULT_PRICES)).toBe(5);
+    expect(costUsd("gpt-4o", u, DEFAULT_PRICES)).toBe(2.5);
+    expect(costUsd("a-model-nobody-priced", u, DEFAULT_PRICES)).toBeNull();
     expect(costUsd(null, u, DEFAULT_PRICES)).toBeNull();
     const table = parsePrices({
       asOf: "2026-11-16",
@@ -988,7 +990,8 @@ describe.skipIf(!existsSync(REAL))("run 20261117T004950Z (Booker #92), measured"
     expect(m.citations).toMatchObject({ cited: 2, valid: 2, faithful: 2, unfaithful: 0 });
     expect(m.invented?.values).toEqual([]);
     expect(m.model).toBe("gpt-5.5");
-    expect(m.costUsd).toBeNull();
+    // Priced since 3.1.5, at the list price of gpt-5.5.
+    expect(m.costUsd).toBe(0.7859);
   });
 });
 
