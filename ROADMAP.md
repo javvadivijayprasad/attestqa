@@ -88,6 +88,13 @@ From a user story in **Jira or Azure DevOps** to governed Playwright tests.
   once, and the cache share and the cost are right for OpenAI-format models.
 - **3.1.4** (10 Dec 2026) — no code change: the README on npm says how to use attestqa step by
   step, and links to the demo video.
+- **3.1.5** (10 Dec 2026) — the first paid runs of the 3.0.0 parts (responsive, cross-browser,
+  visual, the agent split, the stopped-run repair) and what they found: an approved image counts
+  as a change, so the suite runs again; tests a stopped run left can be repaired when the next
+  run only executes them; the responsive and visual kinds are not left out of a design; a run the
+  provider's safety check ended says what to do. With it, the token budget counts the whole
+  prompt of each turn on every provider, and `aqa eval` knows the list prices of gpt-5.5 and
+  gpt-4o.
 
 ### 3.0.0, one release for five planned ones
 
@@ -117,16 +124,19 @@ Planned for those releases and **not in 3.0.0**:
 - **A paid run of the new parts.** The kinds, the visual check and the agent split are tested by
   unit tests, by replaying recorded runs and through the real CLI and Playwright with a scripted
   model. A model designing tests of the new kinds, or working under the split, has not been run.
+  (Done on 10 Dec 2026, with gpt-5.5 on SauceDemo; what the runs found is fixed in 3.1.5.)
 
-### After 3.1.0 — still web testing
+### After 3.1.5 — still web testing
 
 | Release | Feature | Planned as |
 | --- | --- | --- |
-| v3.2.0 | **Performance smoke** — a page must load and respond within a time stated by the story or a document. | 2.12.0 |
-| v3.3.0 | **Guided exploration and requirements review** — the agent proposes test ideas from exploring the app, and reviews a story for gaps before a test is designed. Web testing complete. | 2.13.0 |
+| v3.2.0 | **Your own scenarios at the design approval** — in the web page, a person adds scenarios in Given / When / Then beside the cases the model proposed; they are checked by the same rules, approved with the design, and written as tests. Off by default. | new (10 Dec 2026) |
+| v3.3.0 | **Choose the script file** — on the same approval screen, the tests go to a new `.spec.ts` file or an existing one. The feature file stays the epic's. Needs its own decision record first. | new (10 Dec 2026) |
+| v3.4.0 | **Performance smoke** — a page must load and respond within a time stated by the story or a document. | 2.12.0 |
+| after 3.4.0 | **Guided exploration and requirements review** — the agent proposes test ideas from exploring the app, and reviews a story for gaps before a test is designed. Web testing complete. | 2.13.0 |
 
-The decision of 5 Dec named 2.7.0 to 2.11.0 and "API and later"; it did not place these two. The
-numbers above are a proposal, to be confirmed.
+The order of 3.2.0 to 3.4.0 was agreed with the maintainer on 10 Dec 2026. The number of the
+last row is not set.
 
 Migrating an existing Selenium suite is a separate standalone tool, **sel2pw**
 (`npx @vijaypjavvadi/sel2pw convert`), not a subcommand of attestqa: convert with it, then run
