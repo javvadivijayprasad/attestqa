@@ -219,7 +219,7 @@ export function changedSinceEarlier(
       design,
       covered,
       earlier.design,
-      earlier.sameRun && now ? { before: earlier.args, now } : undefined,
+      earlier.compareSteps && now ? { before: earlier.args, now } : undefined,
     ),
   };
 }

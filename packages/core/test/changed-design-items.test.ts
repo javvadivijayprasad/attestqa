@@ -758,6 +758,36 @@ describe("a design approved again in the same run", () => {
     expect(skill.reroute?.([...twice, routeEvent(again ?? {})])).toBeUndefined();
   });
 
+  // Run 20261211T021024Z-c6bd946f ended with the wrong data approved, so the
+  // next run of the unchanged story carries that design: the corrected one is
+  // then the only design the run approves, and the carried one is what it is
+  // compared with.
+  it("a design the route carried is what the first correction is compared with", async () => {
+    const ws = workspace();
+    const { skill, first, routed } = executing(ws);
+    const carrying = [
+      ...routed.slice(0, -1),
+      routeEvent({
+        ...first,
+        because: {
+          ...first?.because,
+          carriedDesign: { runId: "20261211T021024Z", fingerprint: "f", args: FIRST },
+        },
+      }),
+    ];
+    expect(previousDesign(carrying)).toMatchObject({ runId: "20261211T021024Z", args: FIRST });
+    expect(previousDesign(carrying)?.sameRun).toBeUndefined();
+    expect(skill.reroute?.(carrying)).toBeUndefined();
+    const tools = new TestDesignTools({ read: () => carrying } as never, ["functional"], ws);
+    const r = (await tools.call("aqa", "test_design", CORRECTED)).result as Record<string, unknown>;
+    expect(String(r["next"])).toContain(
+      "1 item(s) changed since the design approved in run 20261211T021024Z (D5)",
+    );
+    const again = skill.reroute?.([...carrying, ...approved(CORRECTED)]);
+    expect(again?.path).toBe("A2");
+    expect(again?.because["changed"]).toMatchObject([{ id: "D5", scenario: PHONE }]);
+  });
+
   it("a design put back to the first one changes nothing", () => {
     const { skill, routed } = executing(workspace());
     const back = [...routed, ...approved(FIRST), ...approved(CORRECTED), ...approved(FIRST)];

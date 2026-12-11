@@ -1527,19 +1527,17 @@ export function storyToTestsSkill(
           : undefined;
       // With no earlier run's design, the one approved first in this run: a
       // person asked to approve a second design is told which tests it changes.
-      const inRun = prior ? undefined : previousDesign(events);
-      const before = prior
-        ? { runId: prior.runId, design: parseDesign(prior.args) }
-        : inRun?.sameRun
-          ? inRun
-          : undefined;
+      const found = previousDesign(events);
+      const inRun = found?.compareSteps ? found : undefined;
+      const before =
+        inRun ?? (prior ? { runId: prior.runId, design: parseDesign(prior.args) } : undefined);
       const cases = designCases(
         facts.story?.id,
         parsed,
         covered,
         storyScenarios(facts, options.workspaceDir).scenarios,
         before?.design,
-        inRun?.sameRun ? { before: inRun.args, now: design.args } : undefined,
+        inRun ? { before: inRun.args, now: design.args } : undefined,
       );
       const caseBlock = [`Test cases (${caseTally(cases)}):`, ...renderCases(cases), ""];
       const adding = addingFor(events);
@@ -1561,7 +1559,7 @@ export function storyToTestsSkill(
         parsed,
         covered,
         before?.design,
-        inRun?.sameRun ? { before: inRun.args, now: design.args } : undefined,
+        inRun ? { before: inRun.args, now: design.args } : undefined,
       )
         .filter((c) => reworked.includes(c.id))
         .flatMap((c) => [
@@ -1580,7 +1578,7 @@ export function storyToTestsSkill(
         ...(reworked.length > 0
           ? [
               `CHANGED since the design approved ${
-                inRun?.sameRun ? "earlier in this run" : `in run ${prior?.runId ?? "?"}`
+                inRun?.sameRun ? "earlier in this run" : `in run ${before?.runId ?? "?"}`
               }: ${reworked.join(", ")}. ` +
                 "Their tests were written for what those items expected then. Approving lets this run " +
                 "change those scenarios and tests — and only those — to what the items expect now. " +
