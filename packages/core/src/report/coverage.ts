@@ -52,6 +52,8 @@ export interface ItemCoverage {
   type: string;
   technique: string;
   expectFail: boolean;
+  /** Set when a person added the item at the design approval (3.2.0). */
+  addedBy?: string;
   scenario?: { title: string; file: string };
   test?: { title: string; file: string };
   result?: { status: string; runId: string };
@@ -243,6 +245,7 @@ export function storyCoverage(
         type: it.type,
         technique: it.technique,
         expectFail: it.expectFail === true,
+        ...(it.addedBy !== undefined ? { addedBy: it.addedBy } : {}),
         ...(sc ? { scenario: { title: sc.title, file: sc.file } } : {}),
         ...(t ? { test: { title: t.title, file: t.file } } : {}),
         ...(result ? { result } : {}),
@@ -323,9 +326,9 @@ export function renderCoverage(stories: StoryCoverage[]): string {
     lines.push("| Item | Covers | Type | Test | Last result |", "|---|---|---|---|---|");
     for (const i of s.items)
       lines.push(
-        `| ${i.id}${i.expectFail ? " (known bug)" : ""} | ${cell(i.covers)} | ${i.type} / ${
-          i.technique
-        } | ` +
+        `| ${i.id}${i.expectFail ? " (known bug)" : ""}${
+          i.addedBy !== undefined ? " (added by the reviewer)" : ""
+        } | ${cell(i.covers)} | ${i.type} / ${i.technique} | ` +
           `${i.test ? cell(i.test.title) : "—"} | ${MARK[i.state]}${
             i.result ? ` (\`${i.result.runId}\`)` : ""
           } |`,

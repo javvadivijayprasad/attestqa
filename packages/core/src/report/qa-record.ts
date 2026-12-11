@@ -115,6 +115,8 @@ export function composeQaRecord(
       text:
         `${caseId(key, it.id)} · covers ${it.covers} · ${it.type} / ${it.technique}` +
         (it.expectFail ? " · known bug: expected to fail until fixed" : "") +
+        // Who added it stays in the run record; the tracker is told only that a person did.
+        (it.addedBy !== undefined ? " · added by the reviewer at the design approval" : "") +
         (c?.test ? ` · automated by "${shownTitle(c.test.title)}"` : ""),
     });
     const gherkin = c?.scenario

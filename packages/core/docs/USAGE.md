@@ -920,8 +920,12 @@ beginning Given, When, Then, And or But. **Check and add** runs the same checks 
 case goes through and says what is wrong if it fails (no Then step, an expected result that offers
 an alternative, a criterion the story does not have). An added scenario is shown with its number
 and "added by you" and can be removed until you answer. **Approve** approves the proposed cases
-and yours together: yours are written to the feature file as you wrote them, tagged and
-implemented like the others, and reported with them. You cannot change one of the proposed cases
+and yours together: yours are written to the feature file under your title, tagged and
+implemented like the others, and reported with them. A step may be reworded so that the script
+builder understands it; each part (Given, When, Then), each check and each value you put in
+quotes is kept, by the same rule that holds a proposed case to what you approved. The coverage
+report and the test cases posted to the tracker mark yours "added by the reviewer"; who added it
+is in the run record, not in the tracker. You cannot change one of the proposed cases
 this way: deny with a reason, as before. A scenario you add in one approval stays in the design
 if the run proposes the design again.
 
