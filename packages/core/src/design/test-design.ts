@@ -119,6 +119,13 @@ export interface DesignItem {
    * (`design/citations.ts`) and shown to the approver beside the expectation.
    */
   quote?: string;
+  /**
+   * Who added this item at the design approval (3.2.0, `agent.own_scenarios`):
+   * the person is its source. Set by the runtime when it puts a person's
+   * scenario in the design; on a model's item it is refused unless the ledger
+   * shows the person adding it (`design/added.ts`, `unprovenAdded`).
+   */
+  addedBy?: string;
 }
 
 export interface Exclusion {
@@ -271,6 +278,9 @@ export function parseDesign(args: Record<string, unknown>): TestDesign {
         ? { rationale: r["rationale"].trim() }
         : {}),
       ...(typeof r["quote"] === "string" && r["quote"].trim() ? { quote: r["quote"].trim() } : {}),
+      ...(typeof r["addedBy"] === "string" && r["addedBy"].trim()
+        ? { addedBy: r["addedBy"].trim() }
+        : {}),
     };
   });
   const excluded = asArray(args["excluded"]).map((x) => {
@@ -514,6 +524,8 @@ export function validateDesign(
       (it.type === "accessibility" && /config|test.?types|wcag|axe/i.test(it.source)) ||
       // The same for the kinds a project asks for as a whole (design/kinds.ts).
       (isProjectKind(it.type) && /config|test.?types/i.test(it.source)) ||
+      // A scenario a person added at the approval: the person is the source.
+      it.addedBy !== undefined ||
       // No criteria: the description and the story itself are what there is.
       (noCriteria && DERIVED_SOURCE.test(it.source));
     if (!sourced)
@@ -599,7 +611,11 @@ export function validateDesign(
     } else if (task !== undefined) {
       if (!facts.tasks.includes(task))
         problems.push(`${at}: covers task #${task}, which is not one of the story's tasks`);
-    } else if (!(it.covers.toLowerCase() === "story" && (coversStory(it.type) || noCriteria))) {
+    } else if (!(
+      it.covers.toLowerCase() === "story" &&
+      // A person may add a case the story does not state (3.2.0).
+      (coversStory(it.type) || noCriteria || it.addedBy !== undefined)
+    )) {
       problems.push(
         `${at}: covers "${it.covers}" — name a criterion (AC-2), a bug (bug #48) or a task (task #46)`,
       );

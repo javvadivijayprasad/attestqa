@@ -284,12 +284,13 @@ agent:
   `accessibility` needs `@axe-core/playwright` in the Playwright project. `confirmation` means
   re-testing a known bug.
 
-Three more keys, all optional (3.1.0):
+More keys, all optional (3.1.0; the last one from 3.2.0):
 
 ```yaml
 agent:
   approve_repairs: always # ask before a failing test's locator is changed (off | on-disagreement | always)
   design_scenarios: true # the test cases you approve are shown as Given / When / Then
+  own_scenarios: true # 3.2.0: add scenarios of your own at that approval (needs the line above)
   bug_as: subtask # Jira only: a bug is a sub-task of its story (default: linked, a Bug with a link)
 ```
 
@@ -909,6 +910,20 @@ else is refused and has to come back to you as a changed design. The same holds 
 fails: if the page does not show a text your approved test case expects (the button reads
 "Remove" where "Remove from cart" was approved), that is put to you as a possible bug, not as a
 locator repair that changes the expected text.
+
+**Your own scenarios (3.2.0).** With **Let me add my own scenarios at the approval** ticked in
+Settings (`own_scenarios: true`; it needs the tick above and is off unless you set it), the card
+that asks you to approve the test cases has **+ Add your own scenario** under them. Choose what
+it covers (one of the story's criteria, or **Not in the story**), the kind of test (functional or
+security, when the run has that kind), give it a title and write its steps, one a line, each
+beginning Given, When, Then, And or But. **Check and add** runs the same checks a proposed test
+case goes through and says what is wrong if it fails (no Then step, an expected result that offers
+an alternative, a criterion the story does not have). An added scenario is shown with its number
+and "added by you" and can be removed until you answer. **Approve** approves the proposed cases
+and yours together: yours are written to the feature file as you wrote them, tagged and
+implemented like the others, and reported with them. You cannot change one of the proposed cases
+this way: deny with a reason, as before. A scenario you add in one approval stays in the design
+if the run proposes the design again.
 
 **Approvals.** When a run asks for an approval, the **Approvals** tab shows a count and a small box appears at the bottom right of whatever screen you are on, naming the story. The box only leads to the question: **Open it** goes to the run, **Later** puts the box away and leaves the count. You answer on the run's own screen, where what you are approving can be read. With **Tell me on the desktop when a run needs me** (New run, Approvals) the browser asks once for permission and then also shows a desktop notice. A run started from the page waits a day for an answer unless you choose a shorter wait.
 The request is said in plain words first (from 3.1.0): what is asked, and what approving and

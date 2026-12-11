@@ -1409,7 +1409,33 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
           calls,
           ...(note ? { note } : {}),
           ...(extra?.covered ? { covered: extra.covered } : {}),
+          ...(extra?.adding ? { adding: extra.adding } : {}),
         });
+        // Scenarios the person added to the design they approved (3.2.0): each
+        // is put in the call as an item, checked by the skill's design rules,
+        // and the call that then executes — and is the record of the approved
+        // design — has them. One the rules refuse is left out and said.
+        let addedOutcome: ReturnType<NonNullable<typeof skill.withAdded>>["added"] = [];
+        if (
+          result.decision === "approved" &&
+          result.added &&
+          result.added.length > 0 &&
+          extra?.adding &&
+          skill.withAdded
+        ) {
+          const target = asks.find((a) => a.call.toolName === "aqa.test_design");
+          if (target) {
+            const merged = skill.withAdded(
+              target.call,
+              result.added,
+              result.by,
+              ledger.read(),
+              approvalId,
+            );
+            target.call = { ...target.call, args: merged.call.args };
+            addedOutcome = merged.added;
+          }
+        }
         ledger.append(
           "approval_resolved",
           {
@@ -1418,9 +1444,17 @@ export async function runLoop(deps: LoopDeps): Promise<LoopResult> {
             by: result.by,
             at: result.at,
             ...(result.reason ? { reason: result.reason } : {}),
+            ...(addedOutcome.length > 0 ? { added: addedOutcome } : {}),
           },
           clock.now(),
         );
+        const leftOut = addedOutcome.filter((a) => a.left);
+        if (leftOut.length > 0)
+          notes.push(
+            "The reviewer approved the design and added scenario(s) the design rules did not accept; " +
+              "they are NOT in the design and no test is owed for them: " +
+              leftOut.map((a) => `"${a.title}" (${a.left})`).join("; "),
+          );
         approved = result.decision === "approved";
         denialReason = result.reason ?? "";
         if (approved && calls.some((c) => c.toolName === SUITE_TOOL)) {

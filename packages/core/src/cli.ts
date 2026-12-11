@@ -995,6 +995,7 @@ async function live(
             ...(canCreatePlans ? {} : { requireSuiteMembership: false }),
             ...(testTypes.length > 0 ? { testTypes } : {}),
             ...(config.design_scenarios === true ? { designScenarios: true } : {}),
+            ...(config.own_scenarios === true ? { ownScenarios: true } : {}),
             // Stage 0: the framework already in this workspace decides where
             // the scenarios, the spec and the page objects go.
             workspaceDir: workspace,

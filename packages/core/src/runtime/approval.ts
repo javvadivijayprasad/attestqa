@@ -1,5 +1,6 @@
 import type { ApprovalDecision } from "../types.js";
 import type { ProposedCall } from "./model.js";
+import type { Adding } from "../design/added.js";
 
 export interface ApprovalRequest {
   approvalId: string;
@@ -12,6 +13,12 @@ export interface ApprovalRequest {
    * skill, shown beside each item so the reviewer can see what is new.
    */
   covered?: Map<string, { scenario: string; how: string }>;
+  /**
+   * For a test design the person may add scenarios to (3.2.0): the kinds of
+   * test and the criteria to choose from. Written to the approval file, so
+   * the page offers the editor only where the run will read what it sends.
+   */
+  adding?: Adding;
 }
 
 export interface ApprovalResult {
@@ -24,6 +31,8 @@ export interface ApprovalResult {
    * and a design it cannot correct costs the whole run (20260922T231736Z).
    */
   reason?: string;
+  /** With an approval of a test design: scenarios the person added (3.2.0), as they wrote them. */
+  added?: Array<{ covers: string; type: string; title: string; steps: string[] }>;
 }
 
 /** Asks a human. `terminal` and `file` implementations arrive in A3. */

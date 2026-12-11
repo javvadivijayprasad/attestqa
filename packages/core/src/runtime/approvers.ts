@@ -4,6 +4,7 @@ import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import type { ApprovalRequest, ApprovalResult, Approver } from "./approval.js";
 import { renderApproval } from "./render-approval.js";
+import { readAdded, type Adding } from "../design/added.js";
 
 /**
  * `--approval terminal`: prints the request and reads y/n from stdin.
@@ -97,6 +98,14 @@ export interface FileApprovalRecord {
    * file each time, and the agent never saw one of them.
    */
   reason?: string;
+  /** Written by the run when scenarios may be added to this design (3.2.0): what to choose from. */
+  adding?: Adding;
+  /**
+   * Optional, with an approval of a test design that has `adding`: scenarios
+   * the reviewer adds, each `{ covers, type, title, steps }`. Read only when
+   * the run offered it.
+   */
+  added?: unknown[];
 }
 
 export interface FileApproverOptions {
@@ -141,6 +150,7 @@ export class FileApprover implements Approver {
       summary: request.summary,
       calls: request.calls,
       ...(request.note ? { note: request.note } : {}),
+      ...(request.adding ? { adding: request.adding } : {}),
       requestedAt: new Date(this.now()).toISOString(),
       decision: null,
     };
@@ -148,7 +158,7 @@ export class FileApprover implements Approver {
 
     const deadline = this.now() + this.timeoutMs;
     for (;;) {
-      const decided = readDecision(file);
+      const decided = readDecision(file, request.adding !== undefined);
       if (decided) return decided;
       if (this.now() >= deadline) {
         return { decision: "denied", by: "timeout", at: new Date(this.now()).toISOString() };
@@ -158,7 +168,7 @@ export class FileApprover implements Approver {
   }
 }
 
-function readDecision(file: string): ApprovalResult | undefined {
+function readDecision(file: string, adding = false): ApprovalResult | undefined {
   if (!existsSync(file)) return undefined;
   let rec: Partial<FileApprovalRecord>;
   try {
@@ -170,10 +180,12 @@ function readDecision(file: string): ApprovalResult | undefined {
   // A reason belongs to a denial; on an approval there is nothing to explain.
   const reason =
     rec.decision === "denied" && typeof rec.reason === "string" ? rec.reason.trim() : "";
+  const added = adding && rec.decision === "approved" ? readAdded(rec.added) : [];
   return {
     decision: rec.decision,
     by: typeof rec.by === "string" && rec.by ? rec.by : "unknown",
     at: typeof rec.at === "string" && rec.at ? rec.at : new Date().toISOString(),
     ...(reason ? { reason } : {}),
+    ...(added.length > 0 ? { added } : {}),
   };
 }
