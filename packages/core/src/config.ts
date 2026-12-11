@@ -206,6 +206,17 @@ export function agentConfigFromObject(raw: unknown, source = "<config>"): AgentC
     design_scenarios = agent["design_scenarios"];
   }
 
+  let own_scenarios: boolean | undefined;
+  if (agent["own_scenarios"] !== undefined) {
+    if (typeof agent["own_scenarios"] !== "boolean")
+      throw new ConfigError(`${source}: agent.own_scenarios must be true or false`);
+    if (agent["own_scenarios"] && design_scenarios !== true)
+      throw new ConfigError(
+        `${source}: agent.own_scenarios needs agent.design_scenarios: true (a scenario you add is approved as Given / When / Then, like the proposed ones)`,
+      );
+    own_scenarios = agent["own_scenarios"];
+  }
+
   return {
     model,
     prompt_version,
@@ -222,6 +233,7 @@ export function agentConfigFromObject(raw: unknown, source = "<config>"): AgentC
     ...(knowledge ? { knowledge } : {}),
     ...(bug_as !== undefined ? { bug_as } : {}),
     ...(design_scenarios !== undefined ? { design_scenarios } : {}),
+    ...(own_scenarios !== undefined ? { own_scenarios } : {}),
     ...(agents ? { agents } : {}),
     ...(models ? { models } : {}),
   };

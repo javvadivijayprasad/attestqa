@@ -6,7 +6,8 @@ import { StoryToTestsVerifier, type StoryToTestsOptions } from "../verify/story-
 import { gatherStoryContext } from "./story-context.js";
 import { gatherJiraStoryContext } from "./jira-story-context.js";
 import { normId, type Tracker, type TrackerId } from "../design/ids.js";
-import { lockedScenarios, makeStoryRefusal } from "./story-rules.js";
+import { addOwnScenarios, lockedScenarios, makeStoryRefusal } from "./story-rules.js";
+import { ADDABLE_KINDS, type Adding } from "../design/added.js";
 import { composeRunReport } from "../mcp/adapters/summary.js";
 import { emptyStepTitles } from "../mcp/adapters/pw.js";
 import { composeQaRecord } from "../report/qa-record.js";
@@ -1067,9 +1068,28 @@ export function storyToTestsSkill(
      * execute and defect agents (`agents/stages.ts`). Absent: one agent.
      */
     agents?: "split";
+    /**
+     * `agent.own_scenarios`: at the design approval a person may add scenarios
+     * of their own (3.2.0, `design/added.ts`). Needs `designScenarios`.
+     */
+    ownScenarios?: boolean;
   },
 ): Skill {
-  const { project, agents, ...options } = input;
+  const { project, agents, ownScenarios, ...options } = input;
+  // What a person can add a scenario as: nothing unless the project asked for it.
+  const addable =
+    ownScenarios && options.designScenarios
+      ? ADDABLE_KINDS.filter((k) => (options.testTypes ?? []).includes(k))
+      : [];
+  const addingFor = (events: AnyRunEvent[]): Adding | undefined =>
+    addable.length > 0
+      ? {
+          kinds: [...addable],
+          criteria: storyFacts(events)?.acceptanceCriteria ?? [],
+          inScope: [...(options.testTypes ?? [])],
+          ...(options.examplesOffered ? { examples: true } : {}),
+        }
+      : undefined;
   const tracker: Tracker = options.tracker ?? "ado";
   const canCreatePlans = tracker === "ado" && options.requireSuiteMembership !== false;
   /**
@@ -1512,8 +1532,12 @@ export function storyToTestsSkill(
         prior ? parseDesign(prior.args) : undefined,
       );
       const caseBlock = [`Test cases (${caseTally(cases)}):`, ...renderCases(cases), ""];
+      const adding = addingFor(events);
       if (covered.size === 0)
-        return { note: [...caseBlock, ...(jiraLine ? [jiraLine] : [])].join("\n").trim() };
+        return {
+          note: [...caseBlock, ...(jiraLine ? [jiraLine] : [])].join("\n").trim(),
+          ...(adding ? { adding } : {}),
+        };
       const lines = [...covered].map(
         ([id, hit]) => `  ${id} → "${hit.scenario}" (matched on ${hit.how})`,
       );
@@ -1562,8 +1586,21 @@ export function storyToTestsSkill(
               } most closely, ${fresh === 1 ? "it is" : "they are"} the work this run will do.`,
         ...(jiraLine ? ["", jiraLine] : []),
       ].join("\n");
-      return { note, covered };
+      return { note, covered, ...(adding ? { adding } : {}) };
     },
+    // Only where the project asked for it: without the hook an answer's added
+    // scenarios are not read at all.
+    ...(addable.length > 0
+      ? {
+          withAdded: (call, added, by, events, approvalId) =>
+            addOwnScenarios(call, added, by, events, {
+              testTypes: options.testTypes ?? [],
+              ...(options.workspaceDir ? { workspaceDir: options.workspaceDir } : {}),
+              ...(options.examplesOffered ? { examplesOffered: true } : {}),
+              approvalId,
+            }),
+        }
+      : {}),
     /**
      * The suite, run by the runtime rather than decided on by the model.
      *

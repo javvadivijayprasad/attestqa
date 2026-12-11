@@ -18,6 +18,7 @@ import { crossBrowserConfigProblems, isProjectKind } from "../../design/kinds.js
 import { projectConfigText } from "../../framework/survey.js";
 import type { LedgerView } from "./summary.js";
 import { scenarioProblems } from "../../design/scenario.js";
+import { addedItems, unprovenAdded } from "../../design/added.js";
 
 /**
  * In-process `aqa.test_design`: stage 2's single write — the test design,
@@ -184,6 +185,7 @@ export class TestDesignTools implements ToolClient {
         ? crossBrowserConfigProblems(design.items, projectConfigText(this.workspaceDir))
         : []),
       ...(this.scenarios ? scenarioProblems(args) : []),
+      ...unprovenAdded(args, this.ledger.read()),
     ];
     if (problems.length > 0)
       return { ok: false, result: { message: "design rejected", problems }, artefacts: [] };
@@ -227,6 +229,17 @@ export class TestDesignTools implements ToolClient {
           "@design:<id> (plus @ac:<n> / @bug:<id>), leaving the existing scenarios untouched. " +
           "Then scaffold with bdd2pw and implement the TODO steps.",
       );
+    // The reviewer's own scenarios (3.2.0): say which they are, so they are
+    // written as approved and not reworked like a draft of the agent's own.
+    const fromReviewer = addedItems(args)
+      .map((it) => String(it["id"] ?? ""))
+      .filter((id) => fresh.some((i) => i.id === id));
+    if (fromReviewer.length > 0)
+      steps.push(
+        `${fromReviewer.join(", ")} ${fromReviewer.length === 1 ? "was" : "were"} added by the reviewer at the approval: ` +
+          "write each scenario with the title and steps recorded in the design, tagged @design:<id> " +
+          "like the others, and implement it. Do not drop it or change what it checks.",
+      );
     if (steps.length === 0)
       steps.push(
         "Every item is already tested by a scenario in this epic's spec: run the suite. Do not " +
@@ -249,6 +262,7 @@ export class TestDesignTools implements ToolClient {
             }
           : {}),
         newItems: fresh.map((i) => `${i.id} (${i.covers})`),
+        ...(fromReviewer.length > 0 ? { addedByReviewer: fromReviewer } : {}),
         next: steps.join(" "),
       },
       artefacts: [],
