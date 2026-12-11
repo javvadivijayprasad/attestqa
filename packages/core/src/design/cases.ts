@@ -4,9 +4,13 @@ import {
   scenarioDesignTags,
   scenarioStoryTags,
   testsByTitle,
+  previousDesign,
   type DesignItem,
+  type PreviousDesign,
   type TestDesign,
 } from "./test-design.js";
+import type { AnyRunEvent } from "../types.js";
+import { completedCalls, successful } from "../verify/evidence.js";
 import { includesId } from "./ids.js";
 import type { StoryScenario } from "./coverage-map.js";
 
@@ -59,8 +63,9 @@ export function designCases(
   covered: ReadonlyMap<string, { scenario: string }>,
   scenarios: readonly StoryScenario[],
   previous?: TestDesign,
+  steps?: { before: Record<string, unknown>; now: Record<string, unknown> },
 ): CaseLine[] {
-  const changed = new Set(changedItems(design, covered, previous).map((c) => c.id));
+  const changed = new Set(changedItems(design, covered, previous, steps).map((c) => c.id));
   return design.items.map((it) => {
     const hit = covered.get(it.id);
     const scripted = hit ? scenarios.find((s) => s.scenario === hit.scenario)?.scripted : false;
@@ -110,8 +115,42 @@ export function changedItems(
   design: TestDesign,
   covered: ReadonlyMap<string, { scenario: string }>,
   previous?: TestDesign,
+  /**
+   * The two designs as submitted, when the earlier one was approved in THIS
+   * run (`previousDesign(...).sameRun`): then the quoted values of an item's
+   * scenario steps are compared too. A design approved a second time in one
+   * run is a person's correction, and a correction of test data changes a
+   * step and leaves the expected result as it was (run
+   * 20261210T160157Z-be414a79: the locked account's password, "any_password"
+   * for "secret_sauce"). Between runs the steps are not compared: a design is
+   * written afresh each run and its sample values with it.
+   */
+  steps?: { before: Record<string, unknown>; now: Record<string, unknown> },
 ): ChangedItem[] {
   if (!previous) return [];
+  const valuesOf = (args: Record<string, unknown>): Map<string, string[]> => {
+    const out = new Map<string, string[]>();
+    for (const raw of Array.isArray(args["items"]) ? (args["items"] as unknown[]) : []) {
+      const item = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+      const sc = item["scenario"] as { steps?: unknown } | undefined;
+      if (typeof item["id"] !== "string" || !sc || !Array.isArray(sc.steps)) continue;
+      const found = new Set<string>();
+      for (const s of sc.steps)
+        if (typeof s === "string")
+          for (const m of s.matchAll(/"([^"]+)"/g)) found.add((m[1] as string).trim());
+      out.set(item["id"], [...found].sort());
+    }
+    return out;
+  };
+  const valuesBefore = steps ? valuesOf(steps.before) : undefined;
+  const valuesNow = steps ? valuesOf(steps.now) : undefined;
+  /** The step values one design has and the other has not; empty when either has no scenario. */
+  const moved = (id: string): { was: string[]; now: string[] } => {
+    const b = valuesBefore?.get(id);
+    const n = valuesNow?.get(id);
+    if (!b || !n) return { was: [], now: [] };
+    return { was: b.filter((v) => !n.includes(v)), now: n.filter((v) => !b.includes(v)) };
+  };
   // A design is written afresh each run, so the same expectation comes back in
   // other words. What is compared is what a test could be wrong about: the
   // expected result with case, punctuation and articles set aside, the numbers
@@ -136,15 +175,53 @@ export function changedItems(
   for (const it of design.items) {
     const hit = covered.get(it.id);
     const before = previous.items.find((p) => p.id === it.id);
-    if (!hit || !before || sameAs(before, it)) continue;
+    if (!hit || !before) continue;
+    const values = moved(it.id);
+    const sameValues = values.was.length === 0 && values.now.length === 0;
+    if (sameAs(before, it) && sameValues) continue;
     // Ids are the model's: two designs may use D4 for different things
     // (20261113T130619Z: an accessibility item before, a bug's test now). An
     // item that covers something else, or is of another type, is not the
     // earlier item changed, and its test was not written for that one.
     if (core(before.covers) !== core(it.covers) || before.type !== it.type) continue;
-    out.push({ id: it.id, was: before.expected, now: it.expected, scenario: hit.scenario });
+    const quoted = (vs: string[]) => vs.map((v) => `"${v}"`).join(", ");
+    out.push({
+      id: it.id,
+      // Where only the steps differ, the two expected results read the same:
+      // say which values moved, or the reviewer is shown one sentence twice.
+      was:
+        before.expected + (sameValues ? "" : ` (steps with ${quoted(values.was) || "no value"})`),
+      now: it.expected + (sameValues ? "" : ` (steps with ${quoted(values.now) || "no value"})`),
+      scenario: hit.scenario,
+    });
   }
   return out;
+}
+
+/**
+ * `changedItems` against the design this run's tests stand for, as the ledger
+ * has it (`previousDesign`): an earlier run's, or the one approved first in
+ * this run. `nowArgs` is the design in hand as submitted; left out, it is the
+ * design approved last.
+ */
+export function changedSinceEarlier(
+  events: AnyRunEvent[],
+  design: TestDesign,
+  covered: ReadonlyMap<string, { scenario: string }>,
+  nowArgs?: Record<string, unknown>,
+): { earlier?: PreviousDesign; changed: ChangedItem[] } {
+  const earlier = previousDesign(events);
+  if (!earlier) return { changed: [] };
+  const now = nowArgs ?? successful(completedCalls(events), "aqa.test_design").pop()?.args;
+  return {
+    earlier,
+    changed: changedItems(
+      design,
+      covered,
+      earlier.design,
+      earlier.sameRun && now ? { before: earlier.args, now } : undefined,
+    ),
+  };
 }
 
 /**

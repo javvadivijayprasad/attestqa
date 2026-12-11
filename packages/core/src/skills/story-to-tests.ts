@@ -33,6 +33,7 @@ import {
   caseTally,
   changedAtSwitch,
   changedItems,
+  changedSinceEarlier,
   designCases,
   existingCases,
   renderCases,
@@ -1524,12 +1525,21 @@ export function storyToTestsSkill(
         options.previousRuns && !options.fresh
           ? latestPriorDesign(options.previousRuns(), facts.story, options.testTypes ?? [])
           : undefined;
+      // With no earlier run's design, the one approved first in this run: a
+      // person asked to approve a second design is told which tests it changes.
+      const inRun = prior ? undefined : previousDesign(events);
+      const before = prior
+        ? { runId: prior.runId, design: parseDesign(prior.args) }
+        : inRun?.sameRun
+          ? inRun
+          : undefined;
       const cases = designCases(
         facts.story?.id,
         parsed,
         covered,
         storyScenarios(facts, options.workspaceDir).scenarios,
-        prior ? parseDesign(prior.args) : undefined,
+        before?.design,
+        inRun?.sameRun ? { before: inRun.args, now: design.args } : undefined,
       );
       const caseBlock = [`Test cases (${caseTally(cases)}):`, ...renderCases(cases), ""];
       const adding = addingFor(events);
@@ -1547,7 +1557,12 @@ export function storyToTestsSkill(
       const reworked = cases.filter((c) => c.state === "changed").map((c) => c.design);
       // Both wordings, so the reviewer can tell a new expectation from the same
       // one said differently.
-      const wordings = changedItems(parsed, covered, prior ? parseDesign(prior.args) : undefined)
+      const wordings = changedItems(
+        parsed,
+        covered,
+        before?.design,
+        inRun?.sameRun ? { before: inRun.args, now: design.args } : undefined,
+      )
         .filter((c) => reworked.includes(c.id))
         .flatMap((c) => [
           `  ${c.id}  before: ${c.was}`,
@@ -1564,9 +1579,9 @@ export function storyToTestsSkill(
         "",
         ...(reworked.length > 0
           ? [
-              `CHANGED since the design approved in run ${prior?.runId ?? "?"}: ${reworked.join(
-                ", ",
-              )}. ` +
+              `CHANGED since the design approved ${
+                inRun?.sameRun ? "earlier in this run" : `in run ${prior?.runId ?? "?"}`
+              }: ${reworked.join(", ")}. ` +
                 "Their tests were written for what those items expected then. Approving lets this run " +
                 "change those scenarios and tests — and only those — to what the items expect now. " +
                 "Read them most closely; where the two wordings say the same thing, the test needs " +
@@ -1725,7 +1740,7 @@ export function storyToTestsSkill(
       const changed = completing
         ? []
         : changedAtSwitch(
-            changedItems(design, covered, previousDesign(events)?.design),
+            changedSinceEarlier(events, design, covered).changed,
             featureText ?? "",
             specText ?? "",
           );
