@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { renderCoverage, specTests, storyCoverage, type Ledger } from "../src/report/coverage.js";
+import { composeQaRecord } from "../src/report/qa-record.js";
 import type { AnyRunEvent } from "../src/types.js";
 
 let id = 0;
@@ -133,6 +134,28 @@ describe("aqa coverage", () => {
     expect(s?.story).toBe("SCRUM-6");
     expect(s?.designRun).toBeUndefined();
     expect(renderCoverage([s!])).toMatch(/No approved test design is recorded/);
+  });
+
+  // Run 20261211T010354Z (SauceDemo SCRUM-45): the person's scenario D5 was
+  // written, run and posted like the others, and neither the coverage nor the
+  // tracker's record said a person had added it.
+  it("says which case a person added, without their name in the tracker", () => {
+    const withAdded = JSON.parse(
+      JSON.stringify(ledger()).replace('"id":"D2"', '"id":"D2","addedBy":"web:sam"'),
+    ) as Ledger;
+    const [s] = storyCoverage([withAdded], files);
+    expect(s!.items.map((i) => i.addedBy)).toEqual([undefined, "web:sam", undefined]);
+    expect(renderCoverage([s!])).toContain("| D2 (added by the reviewer) |");
+    const record = JSON.stringify(
+      composeQaRecord(withAdded.events, { runId: withAdded.runId, storyKey: "SCRUM-8", files }),
+    );
+    expect(record).toContain(
+      "SCRUM-8-D2 · covers AC-2 · functional / state-transition · added by the reviewer at the design approval",
+    );
+    expect(record).not.toContain(
+      "SCRUM-8-D1 · covers AC-1 · functional / state-transition · added",
+    );
+    expect(record).not.toContain("web:sam");
   });
 
   it("filters to one story", () => {

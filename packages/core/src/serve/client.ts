@@ -1485,7 +1485,7 @@ export const CLIENT_SCRIPT = String.raw`
             h(
               "tr",
               null,
-              h("td", { class: "mono", text: it.id }),
+              h("td", { class: "mono", text: it.id + (it.addedBy ? " · added by the reviewer" : "") }),
               h("td", { text: it.covers }),
               h("td", { text: it.type + " / " + it.technique }),
               h("td", { text: it.test ? it.test.title : it.scenario ? it.scenario.title : "" }),
