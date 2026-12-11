@@ -5,7 +5,6 @@ import {
   TEST_TYPES,
   TYPE_MEANINGS,
   parseDesign,
-  previousDesign,
   storyFacts,
   validateDesign,
   type TestType,
@@ -13,7 +12,7 @@ import {
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { coverageOf, featurePathFor, specPathFor } from "../../design/test-design.js";
-import { changedItems } from "../../design/cases.js";
+import { changedSinceEarlier } from "../../design/cases.js";
 import { crossBrowserConfigProblems, isProjectKind } from "../../design/kinds.js";
 import { projectConfigText } from "../../framework/survey.js";
 import type { LedgerView } from "./summary.js";
@@ -206,13 +205,14 @@ export class TestDesignTools implements ToolClient {
     // Items that have a test written for what the design approved BEFORE said.
     // "Already tested" was true of them and misleading: the test checks the
     // earlier expectation (20261113T014353Z).
-    const earlier = previousDesign(this.ledger.read());
-    const changed = changedItems(design, covered, earlier?.design);
+    const { earlier, changed } = changedSinceEarlier(this.ledger.read(), design, covered, args);
     const changedIds = new Set(changed.map((c) => c.id));
     const steps: string[] = [];
     if (changed.length > 0)
       steps.push(
-        `${changed.length} item(s) changed since the design approved in run ${earlier?.runId ?? "?"} ` +
+        `${changed.length} item(s) changed since the design approved ${
+          earlier?.sameRun ? "earlier in this run" : `in run ${earlier?.runId ?? "?"}`
+        } ` +
           `(${changed.map((c) => c.id).join(", ")}): each has a test, written for what it expected ` +
           "then. Before the suite runs, bring each one into line with what the item expects NOW — " +
           "in the .feature file (the scenario's steps and Examples; keep its tags) and in the spec " +

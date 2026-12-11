@@ -798,16 +798,60 @@ export function approvedDesign(events: AnyRunEvent[]): TestDesign | undefined {
  * (`because.previousDesign`), so the comparison with the design approved in
  * this run is made from the ledger alone.
  */
-export function previousDesign(
-  events: AnyRunEvent[],
-): { runId: string; design: TestDesign } | undefined {
+export function previousDesign(events: AnyRunEvent[]): PreviousDesign | undefined {
   for (const e of events) {
     if (e.kind !== "route") continue;
     const p = asRecord(asRecord(asRecord(e.payload as unknown)?.["because"])?.["previousDesign"]);
     const args = asRecord(p?.["args"]);
-    if (p && args) return { runId: String(p["runId"] ?? ""), design: parseDesign(args) };
+    if (p && args) return { runId: String(p["runId"] ?? ""), design: parseDesign(args), args };
   }
-  return undefined;
+  // No earlier run to compare with: the design approved FIRST in this run is
+  // what its tests stood for when a person approves another one (3.2.0). Run
+  // 20261210T160157Z-be414a79 (SCRUM-47): a scenario's test data was wrong,
+  // the rule that holds a scenario to its approval said "submit the design
+  // again with the scenario corrected", a person approved the corrected
+  // design, and with nothing to compare it with the design tool answered "do
+  // not rewrite the feature file or the spec". With one design in the run the
+  // comparison is of that design with itself and finds nothing.
+  //
+  // And when the route carried an earlier run's design for an unchanged story,
+  // that one: it is the design in force until a person approves another, and
+  // the tests on disk are the ones it was approved with. Run
+  // 20261211T021024Z-c6bd946f ended on the same wrong test data with its
+  // design approved, so the next run of the story carries that design and the
+  // corrected one is the first it approves.
+  const carried = carriedDesign(events);
+  if (carried)
+    return {
+      runId: carried.runId,
+      design: parseDesign(carried.args),
+      args: carried.args,
+      compareSteps: true,
+    };
+  const first = successful(completedCalls(events), "aqa.test_design")[0];
+  if (!first) return undefined;
+  return {
+    runId: String(events[0]?.runId ?? ""),
+    design: parseDesign(first.args),
+    args: first.args,
+    sameRun: true,
+    compareSteps: true,
+  };
+}
+
+export interface PreviousDesign {
+  runId: string;
+  design: TestDesign;
+  /** The design as it was submitted: its items' scenarios are read from here. */
+  args: Record<string, unknown>;
+  /** Set when it is the first design approved in this run, not an earlier run's. */
+  sameRun?: true;
+  /**
+   * Set when a design that differs from it is a person's correction of the
+   * design in force (carried, or approved first in this run), not a story
+   * designed afresh: then the values in the scenarios' steps are compared too.
+   */
+  compareSteps?: true;
 }
 
 /** The design a route carried over from an earlier run of an unchanged story. */

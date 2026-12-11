@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   changedItems,
+  changedSinceEarlier,
   changedScenariosWithoutATest,
   untouchedChangedItems,
   untouchedLine,
@@ -374,7 +375,9 @@ describe("a story that changed, with tests on disk", () => {
       routeEvent(first ?? {}),
       ...pair("aqa", "test_design", NEW_DESIGN, { recorded: true }),
     ];
-    expect(previousDesign(designed)).toBeUndefined();
+    // No earlier run's design: the one design of this run is all there is to
+    // compare with, and a design compared with itself has changed nothing.
+    expect(previousDesign(designed)?.sameRun).toBe(true);
     expect(skill.reroute?.(designed)).toBeUndefined();
     expect(skill.autoRun?.(designed)?.toolName).toBe("pw.run_tests");
   });
@@ -644,6 +647,154 @@ const readLedger = (runId: string): AnyRunEvent[] =>
     .trim()
     .split("\n")
     .map((l) => JSON.parse(l) as AnyRunEvent);
+
+/**
+ * A design approved a second time in one run.
+ *
+ * Run 20261210T160157Z-be414a79 (SauceDemo, SCRUM-47): the tests were on disk,
+ * left by a run that had stopped, and the locked account's scenario signed in
+ * with "any_password". The agent's correction of the feature file was refused
+ * ("submit the design again with the scenario corrected"), the corrected
+ * design was approved, and the design tool answered "every item is already
+ * tested … do not rewrite the feature file or the spec": with no earlier run's
+ * design there was nothing to compare with, and the comparison did not read a
+ * scenario's steps. The run then submitted the design a third time and
+ * proposed bugs for tests whose own data was wrong.
+ */
+describe("a design approved again in the same run", () => {
+  const withSteps = (phone: string) => ({
+    items: [
+      {
+        ...item("D5", "AC-1", "refused with a message giving the range 11 to 21"),
+        scenario: {
+          title: PHONE,
+          steps: [`When I enter a phone of "${phone}"`, `Then the page displays "${OLD_MSG}"`],
+        },
+      },
+      {
+        ...item("D6", "AC-2", "an empty name is refused"),
+        scenario: {
+          title: NAME,
+          steps: ["When I leave the name empty", 'Then the page displays "Name may not be blank"'],
+        },
+      },
+    ],
+  });
+  const FIRST = withSteps("1234567890");
+  const CORRECTED = withSteps("12345");
+  const covered = new Map([
+    ["D5", { scenario: PHONE }],
+    ["D6", { scenario: NAME }],
+  ]);
+  /** A run on the execute path with no earlier run to compare with. */
+  function executing(ws: string) {
+    const skill = storyToTestsSkill({
+      workItem: "176",
+      tracker: "ado",
+      workspaceDir: ws,
+      testTypes: ["functional"],
+      previousRuns: () => [],
+    });
+    const events = preflight(FACTS);
+    const first = skill.route?.(events);
+    const routed = [...events, routeEvent(first ?? {})];
+    return { skill, first, routed };
+  }
+  const approved = (d: Record<string, unknown>) =>
+    pair("aqa", "test_design", d, { recorded: true });
+
+  it("between runs a step's value is not compared; within a run it is", () => {
+    const now = parseDesign(CORRECTED);
+    const before = parseDesign(FIRST);
+    expect(changedItems(now, covered, before)).toEqual([]);
+    const changed = changedItems(now, covered, before, { before: FIRST, now: CORRECTED });
+    expect(changed.map((c) => c.id)).toEqual(["D5"]);
+    expect(changed[0]?.was).toContain('steps with "1234567890"');
+    expect(changed[0]?.now).toContain('steps with "12345"');
+  });
+
+  it("the first design of the run is what the second is compared with", () => {
+    const { routed } = executing(workspace());
+    expect(
+      changedSinceEarlier([...routed, ...approved(FIRST)], parseDesign(FIRST), covered),
+    ).toEqual({ earlier: expect.objectContaining({ sameRun: true }), changed: [] });
+    const twice = [...routed, ...approved(FIRST), ...approved(CORRECTED)];
+    expect(previousDesign(twice)?.args).toEqual(FIRST);
+    expect(
+      changedSinceEarlier(twice, parseDesign(CORRECTED), covered).changed.map((c) => c.id),
+    ).toEqual(["D5"]);
+  });
+
+  it("the design tool says which test to correct, not that nothing is to be rewritten", async () => {
+    const ws = workspace();
+    const { routed } = executing(ws);
+    const ledger = [...routed, ...approved(FIRST)];
+    const tools = new TestDesignTools({ read: () => ledger } as never, ["functional"], ws);
+    const r = (await tools.call("aqa", "test_design", CORRECTED)).result as Record<string, unknown>;
+    expect(r["alreadyTested"]).toEqual([`D6 → ${NAME}`]);
+    expect(String((r["changedItems"] as string[])[0])).toContain("D5");
+    expect(String(r["next"])).toContain(
+      "1 item(s) changed since the design approved earlier in this run (D5)",
+    );
+    expect(String(r["next"])).not.toContain("Do not rewrite the feature file or the spec");
+    // The same design submitted again is the design the tests stand for.
+    const same = (await tools.call("aqa", "test_design", FIRST)).result as Record<string, unknown>;
+    expect(String(same["next"])).toContain("Every item is already tested");
+  });
+
+  it("the run switches to correcting that test, once, and no other scenario is unlocked", () => {
+    const ws = workspace();
+    const { skill, first, routed } = executing(ws);
+    expect(first?.path).toBe("B");
+    const once = [...routed, ...approved(FIRST)];
+    expect(skill.reroute?.(once)).toBeUndefined();
+    const twice = [...once, ...approved(CORRECTED)];
+    const again = skill.reroute?.(twice);
+    expect(again?.path).toBe("A2");
+    expect(again?.reason).toContain("changes 1 item(s) that already have a test (D5)");
+    expect(again?.because["changed"]).toMatchObject([{ id: "D5", scenario: PHONE }]);
+    const locked = (again?.because["locked"] as Array<{ scenario: string }>).map((l) => l.scenario);
+    expect(locked).toEqual([OTHER, NAME]);
+    expect(skill.reroute?.([...twice, routeEvent(again ?? {})])).toBeUndefined();
+  });
+
+  // Run 20261211T021024Z-c6bd946f ended with the wrong data approved, so the
+  // next run of the unchanged story carries that design: the corrected one is
+  // then the only design the run approves, and the carried one is what it is
+  // compared with.
+  it("a design the route carried is what the first correction is compared with", async () => {
+    const ws = workspace();
+    const { skill, first, routed } = executing(ws);
+    const carrying = [
+      ...routed.slice(0, -1),
+      routeEvent({
+        ...first,
+        because: {
+          ...first?.because,
+          carriedDesign: { runId: "20261211T021024Z", fingerprint: "f", args: FIRST },
+        },
+      }),
+    ];
+    expect(previousDesign(carrying)).toMatchObject({ runId: "20261211T021024Z", args: FIRST });
+    expect(previousDesign(carrying)?.sameRun).toBeUndefined();
+    expect(skill.reroute?.(carrying)).toBeUndefined();
+    const tools = new TestDesignTools({ read: () => carrying } as never, ["functional"], ws);
+    const r = (await tools.call("aqa", "test_design", CORRECTED)).result as Record<string, unknown>;
+    expect(String(r["next"])).toContain(
+      "1 item(s) changed since the design approved in run 20261211T021024Z (D5)",
+    );
+    const again = skill.reroute?.([...carrying, ...approved(CORRECTED)]);
+    expect(again?.path).toBe("A2");
+    expect(again?.because["changed"]).toMatchObject([{ id: "D5", scenario: PHONE }]);
+  });
+
+  it("a design put back to the first one changes nothing", () => {
+    const { skill, routed } = executing(workspace());
+    const back = [...routed, ...approved(FIRST), ...approved(CORRECTED), ...approved(FIRST)];
+    expect(changedSinceEarlier(back, parseDesign(FIRST), covered).changed).toEqual([]);
+    expect(skill.reroute?.(back)).toBeUndefined();
+  });
+});
 
 describe.skipIf(!existsSync(ledgerOf(RUN6)) || !existsSync(ledgerOf(RUN4)))(
   "run 20261113T014353Z, replayed",
