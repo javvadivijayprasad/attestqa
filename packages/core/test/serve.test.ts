@@ -42,6 +42,7 @@ const VALUES = {
   approve_repairs: "off",
   agents_split: false,
   design_scenarios: false,
+  own_scenarios: false,
 };
 
 describe("what the page reads", () => {

@@ -15,7 +15,9 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "
 import { extname, join, resolve } from "node:path";
 import { userInfo } from "node:os";
 import { agentConfigFromObject, parseConfigText } from "../config.js";
-import { TEST_TYPES, TYPE_MEANINGS } from "../design/test-design.js";
+import { TEST_TYPES, TYPE_MEANINGS, type TestType } from "../design/test-design.js";
+import { readAdded, type AddedOutcome, type AddedScenario, type Adding } from "../design/added.js";
+import { addOwnScenarios } from "../skills/story-rules.js";
 import { APPROVALS_DIR, LEDGER_FILE, runDir } from "../ledger/ledger.js";
 import { computeStats, renderLine, type ReplayStats } from "../ledger/replay.js";
 import { projectFacts, type Fact } from "../memory/facts.js";
@@ -292,6 +294,28 @@ export interface ApprovalRecord {
   by?: string;
   at?: string;
   reason?: string;
+  /** Scenarios may be added to this design (3.2.0): what the run offers to choose from. */
+  adding?: Adding;
+  /** The scenarios the answer added, as the person wrote them. */
+  added?: AddedScenario[];
+}
+
+const texts = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+
+/** What the run wrote in the approval file about adding scenarios, when it offers that. */
+function addingOf(r: Record<string, unknown>): Adding | undefined {
+  const a = r["adding"];
+  if (!a || typeof a !== "object" || Array.isArray(a)) return undefined;
+  const o = a as Record<string, unknown>;
+  const kinds = texts(o["kinds"]);
+  if (kinds.length === 0) return undefined;
+  return {
+    kinds,
+    criteria: texts(o["criteria"]),
+    inScope: texts(o["inScope"]),
+    ...(o["examples"] === true ? { examples: true } : {}),
+  };
 }
 
 function approvalFile(ctx: ServeContext, runId: string, approvalId: string): string {
@@ -324,6 +348,8 @@ function readApproval(file: string, runId: string): ApprovalRecord | undefined {
       ...(typeof r["by"] === "string" ? { by: r["by"] } : {}),
       ...(typeof r["at"] === "string" ? { at: r["at"] } : {}),
       ...(typeof r["reason"] === "string" ? { reason: r["reason"] } : {}),
+      ...(addingOf(r) ? { adding: addingOf(r) as Adding } : {}),
+      ...(readAdded(r["added"]).length > 0 ? { added: readAdded(r["added"]) } : {}),
     };
   } catch {
     // Being written; the next look will have it.
@@ -453,6 +479,61 @@ export function usualRun(ctx: ServeContext): { runs: number; tokens: number; min
 /** One line on each kind of test, for the person ticking them. */
 export const KIND_MEANINGS: Record<string, string> = TYPE_MEANINGS;
 
+/** Who answers from the page, as the approval file and the ledger name them. */
+function webUser(): string {
+  try {
+    return `web:${userInfo().username}`;
+  } catch {
+    return "web:unknown";
+  }
+}
+
+export type CheckedAdded = { ok: true; scenarios: AddedOutcome[] } | { ok: false; message: string };
+
+/**
+ * What the run would make of scenarios a person wants to add to a design that
+ * is waiting for their answer: for each, the design item it would be or why
+ * it would be left out. The same function the run calls when the answer
+ * arrives (`addOwnScenarios`), on the same record and the same files; nothing
+ * is written.
+ */
+export function checkAdded(
+  ctx: ServeContext,
+  runId: string,
+  approvalId: string,
+  added: unknown,
+): CheckedAdded {
+  if (!isSafeId(runId) || !isSafeId(approvalId))
+    return { ok: false, message: "not a run or approval of this ledger" };
+  const file = approvalFile(ctx, runId, approvalId);
+  const record = existsSync(file) ? readApproval(file, runId) : undefined;
+  if (!record) return { ok: false, message: "no such approval" };
+  const call = record.calls.find((c) => c.toolName === "aqa.test_design");
+  if (!record.adding || !call)
+    return {
+      ok: false,
+      message:
+        "this run does not take added scenarios (Settings: Let me add my own scenarios at the approval)",
+    };
+  const scenarios = readAdded(added);
+  if (!Array.isArray(added) || scenarios.length !== added.length)
+    return { ok: false, message: "a scenario needs a title and its steps, one line each" };
+  const events = readEventsTolerant(join(runDir(ctx.ledgerRoot, runId), LEDGER_FILE));
+  const r = addOwnScenarios(
+    { toolName: call.toolName, args: call.args ?? {} },
+    scenarios,
+    webUser(),
+    events,
+    {
+      testTypes: record.adding.inScope as TestType[],
+      workspaceDir: ctx.workspace,
+      ...(record.adding.examples ? { examplesOffered: true } : {}),
+      approvalId,
+    },
+  );
+  return { ok: true, scenarios: r.added };
+}
+
 export type Decided = { ok: true; record: ApprovalRecord } | { ok: false; message: string };
 
 /**
@@ -466,6 +547,7 @@ export function decide(
   decision: unknown,
   reason: unknown,
   now: () => Date = () => new Date(),
+  added?: unknown,
 ): Decided {
   if (!isSafeId(runId) || !isSafeId(approvalId))
     return { ok: false, message: "not a run or approval of this ledger" };
@@ -503,11 +585,23 @@ export function decide(
       message: `the run has ended (${status}); nobody is waiting for this answer`,
     };
   const why = typeof reason === "string" ? reason.trim().slice(0, 2000) : "";
-  let user = "unknown";
-  try {
-    user = userInfo().username;
-  } catch {
-    /* no user name on this system */
+  const user = webUser();
+  // Scenarios the person added: only with an approval, only where the run
+  // offered it, and only if every one passes the check the run will make. A
+  // scenario the run would leave out is said now, while it can be changed.
+  let own: AddedScenario[] = [];
+  if (decision === "approved" && Array.isArray(added) && added.length > 0) {
+    const checked = checkAdded(ctx, runId, approvalId, added);
+    if (!checked.ok) return checked;
+    const bad = checked.scenarios.find((s) => s.left);
+    if (bad)
+      return { ok: false, message: `"${bad.title || "A scenario"}" cannot be added: ${bad.left}` };
+    own = checked.scenarios.map(({ covers, type, title, steps }) => ({
+      covers,
+      type,
+      title,
+      steps,
+    }));
   }
   writeFileSync(
     file,
@@ -515,9 +609,10 @@ export function decide(
       {
         ...raw,
         decision,
-        by: `web:${user}`,
+        by: user,
         at: now().toISOString(),
         ...(decision === "denied" && why ? { reason: why } : {}),
+        ...(own.length > 0 ? { added: own } : {}),
       },
       null,
       2,
@@ -604,6 +699,8 @@ export interface SettingsValues {
   agents_split: boolean;
   /** `agent.design_scenarios`: the test cases are approved as Given / When / Then. */
   design_scenarios: boolean;
+  /** `agent.own_scenarios`: a person may add scenarios of their own at that approval. */
+  own_scenarios: boolean;
 }
 
 export interface SettingsView {
@@ -634,6 +731,7 @@ function valuesOf(c: AgentConfig): SettingsValues {
     approve_repairs: String(c.approve_repairs ?? "off"),
     agents_split: c.agents === "split",
     design_scenarios: c.design_scenarios === true,
+    own_scenarios: c.own_scenarios === true,
   };
 }
 
@@ -745,6 +843,8 @@ export async function settingsChange(ctx: ServeContext, wanted: unknown): Promis
     return { ok: false, message: "agents_split must be on or off" };
   if (w["design_scenarios"] !== undefined && typeof w["design_scenarios"] !== "boolean")
     return { ok: false, message: "design_scenarios must be on or off" };
+  if (w["own_scenarios"] !== undefined && typeof w["own_scenarios"] !== "boolean")
+    return { ok: false, message: "own_scenarios must be on or off" };
 
   const { parseDocument } = await import("yaml");
   const doc = parseDocument(before);
@@ -771,6 +871,12 @@ export async function settingsChange(ctx: ServeContext, wanted: unknown): Promis
   } catch (e) {
     return { ok: false, message: (e as Error).message };
   }
+  if (w["own_scenarios"] === true && !(w["design_scenarios"] ?? current.design_scenarios))
+    return {
+      ok: false,
+      message:
+        "Adding your own scenarios needs the test cases shown as Given / When / Then: tick that too",
+    };
   const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
   if (!same(types, current.test_types)) {
     if (types.length > 0) {
@@ -805,6 +911,14 @@ export async function settingsChange(ctx: ServeContext, wanted: unknown): Promis
   if (w["design_scenarios"] !== undefined && w["design_scenarios"] !== current.design_scenarios) {
     if (w["design_scenarios"] === true) set(["design_scenarios"], true);
     else drop(["design_scenarios"]);
+  }
+  // Without the scenarios there is nothing to add one to: the key goes with them.
+  const own =
+    (w["own_scenarios"] ?? current.own_scenarios) === true &&
+    (w["design_scenarios"] ?? current.design_scenarios) === true;
+  if (own !== current.own_scenarios) {
+    if (own) set(["own_scenarios"], true);
+    else drop(["own_scenarios"]);
   }
 
   // Written back as it was read: lists keep their spacing and long lines are

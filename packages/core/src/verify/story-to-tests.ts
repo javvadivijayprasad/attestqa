@@ -21,7 +21,7 @@ import {
 } from "../design/test-design.js";
 import { bugIsAbout, lastFullRun, openBugAbout, ownTestTitles } from "../triage/settle.js";
 import {
-  changedItems,
+  changedSinceEarlier,
   changedScenariosWithoutATest,
   untouchedChangedItems,
   untouchedLine,
@@ -58,10 +58,10 @@ import {
  */
 function stillChanged(events: AnyRunEvent[], recorded: Array<{ id: string; scenario: string }>) {
   const design = approvedDesign(events);
-  const before = previousDesign(events)?.design;
-  if (!design || !before || recorded.length === 0) return new Set(recorded.map((c) => c.id));
+  if (!design || !previousDesign(events) || recorded.length === 0)
+    return new Set(recorded.map((c) => c.id));
   const covered = new Map(recorded.map((c) => [c.id, { scenario: c.scenario }]));
-  return new Set(changedItems(design, covered, before).map((c) => c.id));
+  return new Set(changedSinceEarlier(events, design, covered).changed.map((c) => c.id));
 }
 
 /** The changed items of the last route, with their scenario and test as recorded at the switch. */

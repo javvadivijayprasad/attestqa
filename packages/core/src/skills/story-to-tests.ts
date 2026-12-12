@@ -6,7 +6,8 @@ import { StoryToTestsVerifier, type StoryToTestsOptions } from "../verify/story-
 import { gatherStoryContext } from "./story-context.js";
 import { gatherJiraStoryContext } from "./jira-story-context.js";
 import { normId, type Tracker, type TrackerId } from "../design/ids.js";
-import { lockedScenarios, makeStoryRefusal } from "./story-rules.js";
+import { addOwnScenarios, lockedScenarios, makeStoryRefusal } from "./story-rules.js";
+import { ADDABLE_KINDS, type Adding } from "../design/added.js";
 import { composeRunReport } from "../mcp/adapters/summary.js";
 import { emptyStepTitles } from "../mcp/adapters/pw.js";
 import { composeQaRecord } from "../report/qa-record.js";
@@ -32,6 +33,7 @@ import {
   caseTally,
   changedAtSwitch,
   changedItems,
+  changedSinceEarlier,
   designCases,
   existingCases,
   renderCases,
@@ -1067,9 +1069,28 @@ export function storyToTestsSkill(
      * execute and defect agents (`agents/stages.ts`). Absent: one agent.
      */
     agents?: "split";
+    /**
+     * `agent.own_scenarios`: at the design approval a person may add scenarios
+     * of their own (3.2.0, `design/added.ts`). Needs `designScenarios`.
+     */
+    ownScenarios?: boolean;
   },
 ): Skill {
-  const { project, agents, ...options } = input;
+  const { project, agents, ownScenarios, ...options } = input;
+  // What a person can add a scenario as: nothing unless the project asked for it.
+  const addable =
+    ownScenarios && options.designScenarios
+      ? ADDABLE_KINDS.filter((k) => (options.testTypes ?? []).includes(k))
+      : [];
+  const addingFor = (events: AnyRunEvent[]): Adding | undefined =>
+    addable.length > 0
+      ? {
+          kinds: [...addable],
+          criteria: storyFacts(events)?.acceptanceCriteria ?? [],
+          inScope: [...(options.testTypes ?? [])],
+          ...(options.examplesOffered ? { examples: true } : {}),
+        }
+      : undefined;
   const tracker: Tracker = options.tracker ?? "ado";
   const canCreatePlans = tracker === "ado" && options.requireSuiteMembership !== false;
   /**
@@ -1504,16 +1525,27 @@ export function storyToTestsSkill(
         options.previousRuns && !options.fresh
           ? latestPriorDesign(options.previousRuns(), facts.story, options.testTypes ?? [])
           : undefined;
+      // With no earlier run's design, the one approved first in this run: a
+      // person asked to approve a second design is told which tests it changes.
+      const found = previousDesign(events);
+      const inRun = found?.compareSteps ? found : undefined;
+      const before =
+        inRun ?? (prior ? { runId: prior.runId, design: parseDesign(prior.args) } : undefined);
       const cases = designCases(
         facts.story?.id,
         parsed,
         covered,
         storyScenarios(facts, options.workspaceDir).scenarios,
-        prior ? parseDesign(prior.args) : undefined,
+        before?.design,
+        inRun ? { before: inRun.args, now: design.args } : undefined,
       );
       const caseBlock = [`Test cases (${caseTally(cases)}):`, ...renderCases(cases), ""];
+      const adding = addingFor(events);
       if (covered.size === 0)
-        return { note: [...caseBlock, ...(jiraLine ? [jiraLine] : [])].join("\n").trim() };
+        return {
+          note: [...caseBlock, ...(jiraLine ? [jiraLine] : [])].join("\n").trim(),
+          ...(adding ? { adding } : {}),
+        };
       const lines = [...covered].map(
         ([id, hit]) => `  ${id} → "${hit.scenario}" (matched on ${hit.how})`,
       );
@@ -1523,7 +1555,12 @@ export function storyToTestsSkill(
       const reworked = cases.filter((c) => c.state === "changed").map((c) => c.design);
       // Both wordings, so the reviewer can tell a new expectation from the same
       // one said differently.
-      const wordings = changedItems(parsed, covered, prior ? parseDesign(prior.args) : undefined)
+      const wordings = changedItems(
+        parsed,
+        covered,
+        before?.design,
+        inRun ? { before: inRun.args, now: design.args } : undefined,
+      )
         .filter((c) => reworked.includes(c.id))
         .flatMap((c) => [
           `  ${c.id}  before: ${c.was}`,
@@ -1540,9 +1577,9 @@ export function storyToTestsSkill(
         "",
         ...(reworked.length > 0
           ? [
-              `CHANGED since the design approved in run ${prior?.runId ?? "?"}: ${reworked.join(
-                ", ",
-              )}. ` +
+              `CHANGED since the design approved ${
+                inRun?.sameRun ? "earlier in this run" : `in run ${before?.runId ?? "?"}`
+              }: ${reworked.join(", ")}. ` +
                 "Their tests were written for what those items expected then. Approving lets this run " +
                 "change those scenarios and tests — and only those — to what the items expect now. " +
                 "Read them most closely; where the two wordings say the same thing, the test needs " +
@@ -1562,8 +1599,21 @@ export function storyToTestsSkill(
               } most closely, ${fresh === 1 ? "it is" : "they are"} the work this run will do.`,
         ...(jiraLine ? ["", jiraLine] : []),
       ].join("\n");
-      return { note, covered };
+      return { note, covered, ...(adding ? { adding } : {}) };
     },
+    // Only where the project asked for it: without the hook an answer's added
+    // scenarios are not read at all.
+    ...(addable.length > 0
+      ? {
+          withAdded: (call, added, by, events, approvalId) =>
+            addOwnScenarios(call, added, by, events, {
+              testTypes: options.testTypes ?? [],
+              ...(options.workspaceDir ? { workspaceDir: options.workspaceDir } : {}),
+              ...(options.examplesOffered ? { examplesOffered: true } : {}),
+              approvalId,
+            }),
+        }
+      : {}),
     /**
      * The suite, run by the runtime rather than decided on by the model.
      *
@@ -1688,7 +1738,7 @@ export function storyToTestsSkill(
       const changed = completing
         ? []
         : changedAtSwitch(
-            changedItems(design, covered, previousDesign(events)?.design),
+            changedSinceEarlier(events, design, covered).changed,
             featureText ?? "",
             specText ?? "",
           );

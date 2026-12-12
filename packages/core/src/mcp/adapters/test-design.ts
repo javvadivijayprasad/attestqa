@@ -5,7 +5,6 @@ import {
   TEST_TYPES,
   TYPE_MEANINGS,
   parseDesign,
-  previousDesign,
   storyFacts,
   validateDesign,
   type TestType,
@@ -13,11 +12,12 @@ import {
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { coverageOf, featurePathFor, specPathFor } from "../../design/test-design.js";
-import { changedItems } from "../../design/cases.js";
+import { changedSinceEarlier } from "../../design/cases.js";
 import { crossBrowserConfigProblems, isProjectKind } from "../../design/kinds.js";
 import { projectConfigText } from "../../framework/survey.js";
 import type { LedgerView } from "./summary.js";
 import { scenarioProblems } from "../../design/scenario.js";
+import { addedItems, unprovenAdded } from "../../design/added.js";
 
 /**
  * In-process `aqa.test_design`: stage 2's single write — the test design,
@@ -184,6 +184,7 @@ export class TestDesignTools implements ToolClient {
         ? crossBrowserConfigProblems(design.items, projectConfigText(this.workspaceDir))
         : []),
       ...(this.scenarios ? scenarioProblems(args) : []),
+      ...unprovenAdded(args, this.ledger.read()),
     ];
     if (problems.length > 0)
       return { ok: false, result: { message: "design rejected", problems }, artefacts: [] };
@@ -204,13 +205,14 @@ export class TestDesignTools implements ToolClient {
     // Items that have a test written for what the design approved BEFORE said.
     // "Already tested" was true of them and misleading: the test checks the
     // earlier expectation (20261113T014353Z).
-    const earlier = previousDesign(this.ledger.read());
-    const changed = changedItems(design, covered, earlier?.design);
+    const { earlier, changed } = changedSinceEarlier(this.ledger.read(), design, covered, args);
     const changedIds = new Set(changed.map((c) => c.id));
     const steps: string[] = [];
     if (changed.length > 0)
       steps.push(
-        `${changed.length} item(s) changed since the design approved in run ${earlier?.runId ?? "?"} ` +
+        `${changed.length} item(s) changed since the design approved ${
+          earlier?.sameRun ? "earlier in this run" : `in run ${earlier?.runId ?? "?"}`
+        } ` +
           `(${changed.map((c) => c.id).join(", ")}): each has a test, written for what it expected ` +
           "then. Before the suite runs, bring each one into line with what the item expects NOW — " +
           "in the .feature file (the scenario's steps and Examples; keep its tags) and in the spec " +
@@ -226,6 +228,17 @@ export class TestDesignTools implements ToolClient {
           .join(", ")}). Write ONLY those scenarios to the .feature file, each tagged ` +
           "@design:<id> (plus @ac:<n> / @bug:<id>), leaving the existing scenarios untouched. " +
           "Then scaffold with bdd2pw and implement the TODO steps.",
+      );
+    // The reviewer's own scenarios (3.2.0): say which they are, so they are
+    // written as approved and not reworked like a draft of the agent's own.
+    const fromReviewer = addedItems(args)
+      .map((it) => String(it["id"] ?? ""))
+      .filter((id) => fresh.some((i) => i.id === id));
+    if (fromReviewer.length > 0)
+      steps.push(
+        `${fromReviewer.join(", ")} ${fromReviewer.length === 1 ? "was" : "were"} added by the reviewer at the approval: ` +
+          "write each scenario with the title and steps recorded in the design, tagged @design:<id> " +
+          "like the others, and implement it. Do not drop it or change what it checks.",
       );
     if (steps.length === 0)
       steps.push(
@@ -249,6 +262,7 @@ export class TestDesignTools implements ToolClient {
             }
           : {}),
         newItems: fresh.map((i) => `${i.id} (${i.covers})`),
+        ...(fromReviewer.length > 0 ? { addedByReviewer: fromReviewer } : {}),
         next: steps.join(" "),
       },
       artefacts: [],

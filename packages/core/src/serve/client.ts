@@ -23,6 +23,7 @@ export const CLIENT_SCRIPT = String.raw`
   var generation = 0;
   var timers = [];
   var reasons = {};
+  var drafts = {};
   var openEvents = {};
   var flash = "";
   // After a set-up save that left nothing missing: offer what comes next.
@@ -1040,6 +1041,190 @@ export const CLIENT_SCRIPT = String.raw`
   function reportLink(href, id) {
     return h("a", { class: "button", id: id, href: href, target: "_blank", rel: "noopener noreferrer", text: "Open the Playwright report" });
   }
+  /**
+   * The person's own scenarios for a design that is waiting (the run says in
+   * the approval when it takes them). What is typed and what was added is kept
+   * in drafts, so a redraw of the screen loses nothing.
+   */
+  function ownScenarios(a, changed) {
+    var d = drafts[a.approvalId] || (drafts[a.approvalId] = { list: [], open: false, covers: "", type: "", title: "", steps: "" });
+    var box = h("div", { class: "own", "data-own": a.approvalId });
+    function plainList() {
+      var out = [];
+      for (var i = 0; i < d.list.length; i++) out.push({ covers: d.list[i].covers, type: d.list[i].type, title: d.list[i].title, steps: d.list[i].steps });
+      return out;
+    }
+    function check(list) {
+      return api("POST", "runs/" + a.runId + "/approvals/" + a.approvalId + "/added", { added: list });
+    }
+    function coversWord(c) {
+      return c === "story" ? "Not in the story" : c;
+    }
+    function draw(note, kind) {
+      if (changed) changed();
+      clear(box);
+      box.appendChild(h("h4", { text: "Your own scenarios" }));
+      box.appendChild(
+        h("p", {
+          class: "sub",
+          text: "Add a test case the proposal does not have. It is checked like the proposed ones, approved with them when you press Approve, and written as a test."
+        })
+      );
+      var i;
+      for (i = 0; i < d.list.length; i++) {
+        (function (at) {
+          var s = d.list[at];
+          var item = h("div", { class: "case", "data-added": s.id || "" });
+          item.appendChild(
+            h("p", { class: "casehead" }, h("b", { text: coversWord(s.covers) }), " ", h("span", { class: "status", text: s.type }), " ", h("span", { class: "muted", text: (s.id ? s.id + " · " : "") + "added by you" }))
+          );
+          item.appendChild(h("p", { class: "scenario" }, h("b", { text: "Scenario: " }), s.title));
+          for (var k = 0; k < s.steps.length; k++) item.appendChild(stepLine(s.steps[k]));
+          item.appendChild(
+            h("button", {
+              type: "button",
+              class: "remove-own",
+              text: "Remove",
+              on: {
+                click: function () {
+                  d.list.splice(at, 1);
+                  // The numbers of the ones that stay are the run's to give: ask again.
+                  check(plainList()).then(
+                    function (r) {
+                      d.list = r.scenarios;
+                      draw();
+                    },
+                    function () {
+                      draw();
+                    }
+                  );
+                }
+              }
+            })
+          );
+          box.appendChild(item);
+        })(i);
+      }
+      if (!d.open) {
+        box.appendChild(
+          h("button", {
+            type: "button",
+            class: "add-own",
+            text: "+ Add your own scenario",
+            on: {
+              click: function () {
+                d.open = true;
+                draw();
+              }
+            }
+          })
+        );
+        if (note) box.appendChild(message(note, kind));
+        return;
+      }
+      var covers = h("select", { id: "own-covers-" + a.approvalId });
+      for (i = 0; i < a.adding.criteria.length; i++)
+        covers.appendChild(h("option", { value: a.adding.criteria[i], selected: d.covers === a.adding.criteria[i], text: a.adding.criteria[i] }));
+      covers.appendChild(h("option", { value: "story", selected: d.covers === "story", text: "Not in the story" }));
+      var type = h("select", { id: "own-type-" + a.approvalId });
+      for (i = 0; i < a.adding.kinds.length; i++)
+        type.appendChild(h("option", { value: a.adding.kinds[i], selected: d.type === a.adding.kinds[i], text: a.adding.kinds[i] }));
+      var title = h("input", { type: "text", id: "own-title-" + a.approvalId, placeholder: "A locked-out user is told why" });
+      title.value = d.title;
+      var steps = h("textarea", {
+        id: "own-steps-" + a.approvalId,
+        class: "mono",
+        rows: "6",
+        placeholder: "Given I am on the sign-in page\nWhen I sign in as \"locked_out_user\"\nThen the page displays \"Sorry, this user has been locked out.\""
+      });
+      steps.value = d.steps;
+      function keep() {
+        d.covers = covers.value;
+        d.type = type.value;
+        d.title = title.value;
+        d.steps = steps.value;
+      }
+      covers.addEventListener("change", keep);
+      type.addEventListener("change", keep);
+      title.addEventListener("input", keep);
+      steps.addEventListener("input", keep);
+      keep();
+      var out = h("div");
+      var addBtn = h("button", {
+        type: "button",
+        class: "check-own",
+        text: "Check and add",
+        on: {
+          click: function () {
+            keep();
+            var lines = d.steps.split("\n");
+            var own = [];
+            for (var n = 0; n < lines.length; n++) if (lines[n].trim()) own.push(lines[n].trim());
+            var one = { covers: d.covers, type: d.type, title: d.title.trim(), steps: own };
+            clear(out);
+            if (!one.title || own.length === 0) {
+              out.appendChild(message("Give the scenario a title and its steps, one line each.", "bad"));
+              return;
+            }
+            addBtn.disabled = true;
+            check(plainList().concat([one])).then(
+              function (r) {
+                var last = r.scenarios[r.scenarios.length - 1];
+                addBtn.disabled = false;
+                if (!last || last.left) {
+                  clear(out);
+                  out.appendChild(message("Not added: " + (last ? last.left : "the scenario could not be read"), "bad"));
+                  return;
+                }
+                d.list = r.scenarios;
+                d.open = false;
+                d.title = "";
+                d.steps = "";
+                draw("Added as " + last.id + ". It is part of the design when you press Approve.", "good");
+              },
+              function (e) {
+                addBtn.disabled = false;
+                clear(out);
+                out.appendChild(message(e.message, "bad"));
+              }
+            );
+          }
+        }
+      });
+      var cancel = h("button", {
+        type: "button",
+        text: "Cancel",
+        on: {
+          click: function () {
+            d.open = false;
+            d.title = "";
+            d.steps = "";
+            draw();
+          }
+        }
+      });
+      add(box, [
+        h("label", { for: "own-covers-" + a.approvalId, text: "What it covers" }),
+        covers,
+        h("label", { for: "own-type-" + a.approvalId, text: "Kind of test" }),
+        type,
+        h("label", { for: "own-title-" + a.approvalId, text: "Scenario title" }),
+        title,
+        h("label", { for: "own-steps-" + a.approvalId, text: "Steps, one a line, each beginning Given, When, Then, And or But" }),
+        steps,
+        h("div", { class: "row" }, addBtn, cancel),
+        out
+      ]);
+    }
+    draw();
+    return {
+      el: box,
+      list: plainList,
+      unfinished: function () {
+        return d.open && (d.title.trim() !== "" || d.steps.trim() !== "");
+      }
+    };
+  }
   function approvalCard(a, redraw, report) {
     var card = h("div", { class: "card wait", "data-approval": a.approvalId });
     var p = a.plain || { title: a.summary, hint: "", blocks: [] };
@@ -1047,6 +1232,8 @@ export const CLIENT_SCRIPT = String.raw`
     card.appendChild(h("h3", { text: p.title }));
     if (p.hint) card.appendChild(h("p", { class: "sub", text: p.hint }));
     add(card, plainBlocks(p.blocks));
+    var own = a.adding && a.adding.kinds && a.adding.kinds.length ? ownScenarios(a, function () { if (out) clear(out); }) : null;
+    if (own) card.appendChild(own.el);
     if (a.scripts) for (var s = 0; s < a.scripts.length; s++) add(card, scriptBlocks(a.scripts[s]));
     if (a.note) card.appendChild(h("details", null, h("summary", { text: "What the run adds for you" }), h("pre", { text: a.note })));
     if (report)
@@ -1067,14 +1254,22 @@ export const CLIENT_SCRIPT = String.raw`
     var out = h("div");
     function answer(decision) {
       return function () {
+        if (decision === "approved" && own && own.unfinished()) {
+          clear(out);
+          out.appendChild(message("You have a scenario you have not added yet: press Check and add, or Cancel it.", "bad"));
+          return;
+        }
+        var added = decision === "approved" && own ? own.list() : [];
         approve.disabled = true;
         deny.disabled = true;
         api("POST", "runs/" + a.runId + "/approvals/" + a.approvalId, {
           decision: decision,
-          reason: decision === "denied" ? reason.value : undefined
+          reason: decision === "denied" ? reason.value : undefined,
+          added: added.length ? added : undefined
         }).then(
           function () {
             delete reasons[a.approvalId];
+            delete drafts[a.approvalId];
             refreshState();
             redraw();
           },
@@ -1290,7 +1485,7 @@ export const CLIENT_SCRIPT = String.raw`
             h(
               "tr",
               null,
-              h("td", { class: "mono", text: it.id }),
+              h("td", { class: "mono", text: it.id + (it.addedBy ? " · added by the reviewer" : "") }),
               h("td", { text: it.covers }),
               h("td", { text: it.type + " / " + it.technique }),
               h("td", { text: it.test ? it.test.title : it.scenario ? it.scenario.title : "" }),
@@ -1463,6 +1658,9 @@ export const CLIENT_SCRIPT = String.raw`
       approvals.appendChild(
         tick("design_scenarios", "1", "Show the test cases as Given / When / Then", v.design_scenarios, false, "each test case you approve is the scenario that will be written, step by step")
       );
+      approvals.appendChild(
+        tick("own_scenarios", "1", "Let me add my own scenarios at the approval", v.own_scenarios, false, "beside the proposed test cases you can write one more as Given / When / Then; needs the tick above")
+      );
       approvals.appendChild(tick("approve_execution", "1", "Ask before the suite is run", v.approve_execution, false, ""));
       var repairs = h("select", { id: "approve_repairs" });
       var modes = [
@@ -1504,7 +1702,8 @@ export const CLIENT_SCRIPT = String.raw`
           approve_execution: ticked(form, "approve_execution").length > 0,
           approve_repairs: repairs.value,
           agents_split: ticked(form, "agents_split").length > 0,
-          design_scenarios: ticked(form, "design_scenarios").length > 0
+          design_scenarios: ticked(form, "design_scenarios").length > 0,
+          own_scenarios: ticked(form, "own_scenarios").length > 0
         };
       }
       form.addEventListener("submit", function (ev) {

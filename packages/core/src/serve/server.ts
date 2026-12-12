@@ -37,6 +37,7 @@ import {
   approvalsBoard,
   coverageView,
   decide,
+  checkAdded,
   KIND_MEANINGS,
   evalView,
   isSafeId,
@@ -324,7 +325,7 @@ export async function startServer(opts: ServeOptions): Promise<Serving> {
     parts: string[],
     req: IncomingMessage,
   ): Promise<{ status?: number; body: unknown }> {
-    const [a, b, c, d] = parts;
+    const [a, b, c, d, e] = parts;
     const get = method === "GET";
     const post = method === "POST";
     if (get && a === "state" && !b) {
@@ -409,11 +410,18 @@ export async function startServer(opts: ServeOptions): Promise<Serving> {
       if (!e) throw new HttpError(404, "no such event");
       return { body: e };
     }
-    if (post && a === "runs" && b && c === "approvals" && d) {
+    if (post && a === "runs" && b && c === "approvals" && d && !e) {
       const body = (await bodyOf(req)) as Record<string, unknown> | null;
-      const r = decide(ctx, b, d, body?.["decision"], body?.["reason"], now);
+      const r = decide(ctx, b, d, body?.["decision"], body?.["reason"], now, body?.["added"]);
       if (!r.ok) throw new HttpError(409, r.message);
       return { body: r.record };
+    }
+    // What the run would make of scenarios a person wants to add: nothing is written.
+    if (post && a === "runs" && b && c === "approvals" && d && e === "added") {
+      const body = (await bodyOf(req)) as Record<string, unknown> | null;
+      const r = checkAdded(ctx, b, d, body?.["added"]);
+      if (!r.ok) throw new HttpError(409, r.message);
+      return { body: { scenarios: r.scenarios } };
     }
     if (get && a === "approvals" && !b)
       return { body: { approvals: pendingApprovals(ctx), ...approvalsBoard(ctx) } };

@@ -24,6 +24,14 @@ import { droppedClaims, LOCATOR_CALL, sameClaimOnARelative } from "../design/cla
 import { rangeValuesOwed } from "../design/stated-ranges.js";
 import { citationProblems } from "../design/citations.js";
 import {
+  ADDABLE_KINDS,
+  droppedAdded,
+  itemFromAdded,
+  unprovenAdded,
+  type AddedOutcome,
+  type AddedScenario,
+} from "../design/added.js";
+import {
   approvedScenarios,
   expectedValues,
   scenarioProblems,
@@ -210,11 +218,134 @@ function invalidDesign(
     ...(examplesOffered ? rangeValuesOwed(design, events) : []),
     // Only where the project asked for it (3.1.0): each item with its scenario.
     ...(designScenarios ? scenarioProblems(call.args) : []),
+    // A person's mark on an item is the record's to give, and what a person
+    // added in this run stays as they approved it (3.2.0, design/added.ts).
+    ...unprovenAdded(call.args, events),
+    ...droppedAdded(call.args, events),
   ];
   if (problems.length === 0) return;
   return `the test design has ${
     problems.length
   } problem(s) — fix them and submit again:\n- ${problems.join("\n- ")}`;
+}
+
+/**
+ * The first design number nothing uses yet: above every item of the design and
+ * every scenario of the epic's feature file, which numbers its stories' items
+ * together.
+ */
+function nextDesignNumber(
+  args: Record<string, unknown>,
+  events: AnyRunEvent[],
+  workspaceDir?: string,
+): number {
+  const numberOf = (id: string): number => Number(/^D(\d+)/i.exec(id)?.[1] ?? 0);
+  let highest = 0;
+  for (const it of parseDesign(args).items) highest = Math.max(highest, numberOf(it.id));
+  const facts = storyFacts(events);
+  const path = facts ? featurePathFor(facts) : undefined;
+  let feature = path ? lastKnownContent(path, events, workspaceDir) : undefined;
+  if (feature === undefined && path && workspaceDir)
+    try {
+      feature = lf(readFileSync(join(workspaceDir, path), "utf8"));
+    } catch {
+      feature = undefined;
+    }
+  if (feature)
+    for (const sc of scenarioDesignTags(feature))
+      for (const id of sc.designs) highest = Math.max(highest, numberOf(id));
+  return highest + 1;
+}
+
+/**
+ * Puts the scenarios a person added at the approval into the design they
+ * approved (3.2.0, `agent.own_scenarios`).
+ *
+ * Each becomes an item with the next free number and is then judged by the
+ * whole design check, the one a model's design goes through, as part of the
+ * design it would be in. One that fails is left out and the reason kept; the
+ * others and the model's own items are not held up by it. `events` is the
+ * record so far: the answer itself is not in it yet, so each check is made
+ * with the answer as it will be recorded.
+ *
+ * The page calls this before the answer is written, with the same arguments,
+ * so a person is told what is wrong with a scenario while they can still
+ * change it.
+ */
+export function addOwnScenarios(
+  call: { toolName: string; args: Record<string, unknown> },
+  added: AddedScenario[],
+  by: string,
+  events: AnyRunEvent[],
+  opts: {
+    testTypes: readonly TestType[];
+    workspaceDir?: string;
+    examplesOffered?: boolean;
+    approvalId?: string;
+  },
+): { call: { toolName: string; args: Record<string, unknown> }; added: AddedOutcome[] } {
+  const outcomes: AddedOutcome[] = [];
+  if (call.toolName !== "aqa.test_design") return { call, added: outcomes };
+  let args = call.args;
+  let next = nextDesignNumber(args, events, opts.workspaceDir);
+  for (const a of added) {
+    const leave = (why: string): void => void outcomes.push({ ...a, left: why });
+    if (
+      !(ADDABLE_KINDS as readonly string[]).includes(a.type) ||
+      !opts.testTypes.includes(a.type as TestType)
+    ) {
+      leave(
+        `a scenario can be added as ${ADDABLE_KINDS.filter((k) => opts.testTypes.includes(k)).join(" or ")}; "${a.type}" is not one of them`,
+      );
+      continue;
+    }
+    if (!a.title) {
+      leave("the scenario has no title");
+      continue;
+    }
+    if (outcomes.some((o) => o.id && o.title.toLowerCase() === a.title.toLowerCase())) {
+      leave("another scenario you added has the same title");
+      continue;
+    }
+    const id = `D${next}`;
+    const items = [...(Array.isArray(args["items"]) ? (args["items"] as unknown[]) : [])];
+    const tried = { ...args, items: [...items, itemFromAdded(a, id, by)] };
+    const answer = {
+      kind: "approval_resolved",
+      payload: {
+        approvalId: opts.approvalId ?? "",
+        decision: "approved",
+        by,
+        added: [...outcomes.filter((o) => o.id), { ...a, id }],
+      },
+    } as unknown as AnyRunEvent;
+    const why = invalidDesign(
+      { toolName: call.toolName, args: tried },
+      [...events, answer],
+      opts.testTypes,
+      opts.workspaceDir,
+      opts.examplesOffered === true,
+      true,
+    );
+    if (why) {
+      leave(forPerson(why, id));
+      continue;
+    }
+    args = tried;
+    next++;
+    outcomes.push({ ...a, id });
+  }
+  return { call: { toolName: call.toolName, args }, added: outcomes };
+}
+
+/** A design refusal as a person reads it: the problems, without the line addressed to the agent. */
+function forPerson(why: string, id: string): string {
+  const problems = why.split("\n- ").slice(1);
+  if (problems.length === 0) return why;
+  return problems
+    .map((p) => (p.startsWith(`${id}: `) ? p.slice(id.length + 2) : p))
+    .join("; ")
+    .slice(0, 600);
 }
 
 /**

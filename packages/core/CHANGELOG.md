@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.2.0
+
+### Minor Changes
+
+- 610c377: Add your own scenarios at the design approval. With `agent.own_scenarios: true` (Settings: "Let me add my own scenarios at the approval"; it needs `design_scenarios` and is off unless set), the card in the local page that asks you to approve the test cases has an editor under them: choose what the scenario covers (a criterion of the story, or "Not in the story"), its kind (functional or security), and write it as Given / When / Then. It is checked by the rules a proposed test case goes through, and you are told what is wrong before anything is written. One Approve approves the proposed cases and yours together; yours become items of the approved design (the next `D<n>`, marked as added by you), and are written, tagged, implemented and reported like the others. A scenario you added stays in the design if the run proposes it again, and the mark that makes you its source cannot be set by the model: an item carrying it is refused unless the run's record shows you adding it. The approval file gains two optional fields (`adding` on the request, `added` on the answer) and the `approval_resolved` event an optional `added`; without the setting nothing reads them and a run is as it was.
+
+### Patch Changes
+
+- bb8b18c: Record that 3.1.5 shipped. `VERSIONS.md` shows 3.1.5 as current (npm and the Marketplace, 10 Dec 2026) with its Zenodo DOI (10.5281/zenodo.25072760); both citation files carry it, and the roadmap lists it as released and sets the order after it: 3.2.0 your own scenarios at the design approval, 3.3.0 choosing the script file, 3.4.0 the performance smoke.
+- bad8129: A scenario you added at the design approval is now marked "added by the reviewer" in the coverage report, in the page's coverage and in the test cases posted to the tracker. Before, it was listed like a proposed case and only the run record said a person had added it. Your name is not sent to the tracker.
+- e42205e: A corrected test design that you approve a second time in the same run now takes effect. Before, the run was told every test was already written and not to change the feature file or the script, so a test with wrong data (a wrong password in a step, for example) stayed wrong, and the run asked for the design again or proposed a bug for it. Now the run compares the new design with the one in force before it (the first one you approved in that run, or the one carried over from an earlier run of the same story), including the values in each scenario's steps, names the tests that differ at the approval, and corrects those tests and no others.
+
 ## 3.1.5
 
 ### Patch Changes

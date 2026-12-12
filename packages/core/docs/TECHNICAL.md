@@ -482,6 +482,17 @@ about the request, the same text the terminal prompt prints. For a test design i
 and their state, the items already tested, and the items that changed since the design approved
 before, with both wordings. It is for reading; nothing reads it back.
 
+From 3.2.0, with `agent.own_scenarios: true`, the request for a test design also carries `adding`:
+`{ kinds, criteria, inScope }`, the kinds of test a scenario can be added as, the story's criteria
+it can cover, and the kinds in scope for the run. Only a request that has it reads `added` from an
+approved answer: a list of `{ covers, type, title, steps }`, where `covers` is one of `criteria` or
+`"story"` (a case the story does not state), `type` is one of `kinds`, and `steps` are lines
+beginning Given, When, Then, And or But. Each is checked by the design rules and becomes an item
+of the approved design (`D<n>`, marked `addedBy`); one the rules refuse is left out. What became
+of each is recorded on the `approval_resolved` event as `added[]`, each entry with the item's `id`
+or the reason it was `left`. Both fields are optional and additive: a file or an event without
+them is read as before, and `added` on a denial or on a request without `adding` is ignored.
+
 The `approval_requested` ledger event is appended **before** the file is written, so a client that
 stats the file the instant it sees the event will sometimes find nothing. That is not an error.
 

@@ -151,6 +151,19 @@ export interface ApprovalResolvedPayload {
    * `aqa eval` began to read it. Optional and additive: older ledgers have none.
    */
   reason?: string;
+  /**
+   * With an approved test design: the scenarios the person added to it
+   * (3.2.0, `agent.own_scenarios`), each with the design item it became
+   * (`id`) or why it was left out (`left`). Optional and additive.
+   */
+  added?: Array<{
+    covers: string;
+    type: string;
+    title: string;
+    steps: string[];
+    id?: string;
+    left?: string;
+  }>;
 }
 
 export interface CallPayload {
@@ -598,6 +611,13 @@ export interface AgentConfig {
    */
   design_scenarios?: boolean;
   /**
+   * At the design approval in the local web page, a person may add scenarios
+   * of their own as Given / When / Then; each is checked like a proposed item,
+   * approved with the design and written as a test (3.2.0). Needs
+   * `design_scenarios`. Off (the default): an answer's `added` is not read.
+   */
+  own_scenarios?: boolean;
+  /**
    * The project's own documents the agent may search (ADR-008): folders or
    * files, relative to the workspace. Absent: no search, and a config without
    * the key hashes as it always did.
@@ -717,8 +737,26 @@ export interface Skill {
         note: string;
         /** For a test design: which items already have tests, keyed by item id. */
         covered?: Map<string, { scenario: string; how: string }>;
+        /** For a test design, when scenarios may be added to it: as what, and covering what. */
+        adding?: { kinds: string[]; criteria: string[]; inScope: string[]; examples?: boolean };
       }
     | undefined;
+  /**
+   * Puts the scenarios a person added with their approval into the call they
+   * approved (3.2.0), each checked by the skill's own rules. Returns the call
+   * to execute and what became of each scenario. `events` does not hold the
+   * answer yet. Absent: an answer's added scenarios are not read.
+   */
+  withAdded?: (
+    call: { toolName: string; args: Record<string, unknown> },
+    added: Array<{ covers: string; type: string; title: string; steps: string[] }>,
+    by: string,
+    events: AnyRunEvent[],
+    approvalId: string,
+  ) => {
+    call: { toolName: string; args: Record<string, unknown> };
+    added: NonNullable<ApprovalResolvedPayload["added"]>;
+  };
   /** The work item this run is for, when the skill has one — bugs must link to it. */
   workItem?: string;
   /**
