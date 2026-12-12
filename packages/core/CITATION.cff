@@ -30,6 +30,9 @@ identifiers:
     value: 10.5281/zenodo.22758875
     description: "Concept DOI: all versions, resolves to the latest (Zenodo)"
   - type: doi
+    value: 10.5281/zenodo.25108220
+    description: "Version 3.2.0 (Zenodo)"
+  - type: doi
     value: 10.5281/zenodo.25072760
     description: "Version 3.1.5 (Zenodo)"
   - type: doi
