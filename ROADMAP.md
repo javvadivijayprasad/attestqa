@@ -137,12 +137,19 @@ Planned for those releases and **not in 3.0.0**:
 
 | Release | Feature | Planned as |
 | --- | --- | --- |
-| v3.3.0 | **Choose the script file** — on the same approval screen, the tests go to a new `.spec.ts` file or an existing one. The feature file stays the epic's. Needs its own decision record first. | new (10 Dec 2026) |
-| v3.4.0 | **Performance smoke** — a page must load and respond within a time stated by the story or a document. | 2.12.0 |
-| after 3.4.0 | **Guided exploration and requirements review** — the agent proposes test ideas from exploring the app, and reviews a story for gaps before a test is designed. Web testing complete. | 2.13.0 |
+| v3.3.0 | **Domain SME, part 1: ask the documents** — PDF and API documents (OpenAPI) are read beside Markdown, text and Word. The Domain SME tab answers a typed question from the documents: each sentence quotes the passage it rests on, the quote is checked in code, and "not covered" is said when the documents do not say. Every passage is marked specified or observed. | new (12 Dec 2026) |
+| v3.4.0 | **Domain SME, part 2: more sources** — Confluence Cloud pages; old test cases from Azure DevOps Test Plans and spreadsheets; the existing test repository read by a parser into a catalogue of pages, locators, steps and flows; search by meaning beside search by words. | new (12 Dec 2026) |
+| v3.5.0 | **Domain SME, part 3: design and scripts use it** — the design step asks the knowledge base a fixed list of tester questions for each acceptance criterion and shows the passages each test case rests on; the script step is given the part of the catalogue its test needs; a locator is tried on the live page before it is trusted; screen pictures. | new (12 Dec 2026) |
+| v3.6.0 | **Domain SME, part 4: the running application** — what the tool sees when it walks the application joins the knowledge base as observed knowledge. This is the exploration half of what was planned as 2.13.0. | 2.13.0, in part |
+| after 3.6.0 | **Choose the script file** — on the design approval screen, the tests go to a new `.spec.ts` file or an existing one. The feature file stays the epic's. Needs its own decision record first. | 3.3.0 in the plan of 10 Dec 2026 |
+| after 3.6.0 | **Performance smoke** — a page must load and respond within a time stated by the story or a document. | 2.12.0 |
+| after 3.6.0 | **Requirements review** — a story is reviewed for gaps before a test is designed. The questions the documents did not answer, shown from 3.5.0, are its first part. Web testing complete. | 2.13.0, in part |
 
-The order of 3.2.0 to 3.4.0 was agreed with the maintainer on 10 Dec 2026; 3.2.0 shipped on
-11 Dec 2026. The number of the last row is not set.
+The maintainer changed this order on 12 Dec 2026: 3.3.0 to 3.6.0 are the Domain SME, a knowledge
+base of the application under test that a person can ask and the design step uses. The design is
+`research/decisions/ADR-010-domain-sme-knowledge-base.md`, proposed on 13 Dec 2026 and not yet
+confirmed in its details; no code is written. The application's source code is not read. The
+numbers of the last three rows are not set. 3.2.0 shipped on 11 Dec 2026.
 
 Migrating an existing Selenium suite is a separate standalone tool, **sel2pw**
 (`npx @vijaypjavvadi/sel2pw convert`), not a subcommand of attestqa: convert with it, then run

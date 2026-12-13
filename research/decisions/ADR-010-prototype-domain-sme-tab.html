@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype: the Domain SME tab (ADR-010)</title>
+<style>
+/* The first block is the page's own style from packages/core/src/serve/page.ts, so the prototype looks like the product. */
+:root{color-scheme:light;--surface:#fcfcfb;--raised:#ffffff;--line:#e4e3df;--text:#0b0b0b;
+--text-2:#52514e;--text-3:#7a7974;--accent:#2a78d6;--accent-text:#ffffff;--good:#0a7d0a;
+--warning:#9a6200;--critical:#c22f2f;--code:#f3f2ee;--add:#e3f5e3;--del:#fbe4e4}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--surface:#1a1a19;--raised:#232322;
+--line:#383835;--text:#f0efec;--text-2:#c3c2b7;--text-3:#9a998f;--accent:#5a9ff0;--accent-text:#0b0b0b;
+--good:#4cc24c;--warning:#e0a63a;--critical:#f07878;--code:#2b2b29;--add:#1f3a1f;--del:#472424}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--surface);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{border-bottom:1px solid var(--line);background:var(--raised);position:sticky;top:0;z-index:2}
+.bar{max-width:1120px;margin:0 auto;padding:10px 16px 0;display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline}
+.brand{font-weight:650;font-size:17px}
+.where{color:var(--text-3);font-size:13px;overflow-wrap:anywhere}
+nav{max-width:1120px;margin:0 auto;padding:6px 8px 0;display:flex;flex-wrap:wrap;gap:2px}
+nav a{padding:8px 10px;color:var(--text-2);text-decoration:none;border-bottom:2px solid transparent}
+nav a.minor{font-size:13px;color:var(--text-3)}nav a:not(.minor)+a.minor{margin-left:auto}
+nav a[aria-current=page]{color:var(--text);border-bottom-color:var(--accent);font-weight:600}
+main{max-width:1120px;margin:0 auto;padding:20px 16px 64px}
+h1{font-size:22px;line-height:1.25;margin:0 0 4px}
+h2{font-size:17px;margin:28px 0 6px}
+h3{font-size:15px;margin:16px 0 4px}
+p{margin:6px 0}.sub{color:var(--text-2)}.muted{color:var(--text-3)}
+a{color:var(--accent)}
+.card{background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin:12px 0}
+.card h2{margin-top:2px}
+.card.wait{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 15%,transparent)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:12px 0}
+.tile{background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.tile b{display:block;font-size:22px;line-height:1.2;font-variant-numeric:tabular-nums}
+.tile span{color:var(--text-2);font-size:13px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--text-2);font-weight:600;font-size:13px}
+.scroll{overflow-x:auto}
+pre,code,.mono{font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;font-size:13px}
+.status{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;font-weight:600;border:1px solid var(--line);color:var(--text-2);white-space:nowrap}
+.status.done{color:var(--good);border-color:var(--good)}
+.status.waiting{color:var(--warning);border-color:var(--warning)}
+.status.missing{color:var(--critical);border-color:var(--critical)}
+input[type=text]{width:100%;max-width:640px;padding:7px 9px;border:1px solid var(--line);border-radius:6px;background:var(--raised);color:var(--text);font:inherit}
+button{font:inherit;padding:7px 14px;border-radius:6px;border:1px solid var(--line);background:var(--raised);color:var(--text);cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-text);font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.msg{padding:8px 12px;border-radius:6px;margin:10px 0;border:1px solid var(--line)}
+.case{border:1px solid var(--line);border-radius:6px;padding:8px 12px;margin:8px 0;background:var(--surface)}
+.case p{margin:3px 0}.case ol{margin:2px 0 4px;padding-left:22px}
+.label{color:var(--text-2);font-size:13px;font-weight:600}
+.checks{margin:2px 0 4px;padding-left:20px}.checks li{overflow-wrap:anywhere;margin:2px 0}
+.warn{border-left:3px solid var(--warning);padding:4px 10px;margin:8px 0;color:var(--text)}
+.good{color:var(--good)}.bad{color:var(--critical)}
+button.folder{font-size:13px;padding:3px 10px}
+details{margin:8px 0}summary{cursor:pointer;color:var(--text-2)}
+
+/* What the prototype adds. */
+.proto{background:var(--code);border-bottom:1px solid var(--line);font-size:13px}
+.proto div{max-width:1120px;margin:0 auto;padding:8px 16px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{border:0;border-radius:0;padding:4px 12px;font-size:13px;background:var(--raised)}
+.seg button[aria-pressed=true]{background:var(--accent);color:var(--accent-text);font-weight:600}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;margin:14px 0 0;border-bottom:1px solid var(--line)}
+.tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;color:var(--text-2);padding:8px 12px}
+.tabs button[aria-selected=true]{color:var(--text);border-bottom-color:var(--accent);font-weight:600}
+.chip{display:inline-block;font-size:11px;font-weight:600;padding:0 6px;border-radius:8px;border:1px solid var(--line);color:var(--text-3);margin-left:6px;vertical-align:1px}
+.cls{display:inline-block;font-size:12px;font-weight:600;padding:0 7px;border-radius:4px;white-space:nowrap}
+.cls.spec{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent)}
+.cls.obs{background:color-mix(in srgb,var(--warning) 16%,transparent);color:var(--warning)}
+.two{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:860px){.two{grid-template-columns:1fr}}
+.answer ol,.answer ul{padding-left:22px;margin:6px 0}.answer li{margin:7px 0}
+.cite{font-size:12px;font-weight:600;padding:0 6px;margin-left:4px;border-radius:4px;border:1px solid var(--accent);color:var(--accent);background:none;line-height:1.5}
+.cite:hover,.cite[aria-pressed=true]{background:var(--accent);color:var(--accent-text)}
+.passage{scroll-margin-top:120px}
+.passage.on{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 15%,transparent)}
+.passage .txt{font-size:14px;color:var(--text-2);margin-top:4px}
+mark{background:color-mix(in srgb,var(--warning) 30%,transparent);color:inherit;border-radius:2px;padding:0 1px}
+.dropped{text-decoration:line-through;color:var(--text-3)}
+.foot{font-size:13px;color:var(--text-3);border-top:1px solid var(--line);margin-top:10px;padding-top:8px}
+.verdict{font-size:18px;font-weight:600;margin:2px 0 6px}
+.q{font-size:13px;padding:4px 10px}
+[hidden]{display:none!important}
+body[data-rel="3.3"] .r34,body[data-rel="3.3"] .r35,body[data-rel="3.3"] .r36,
+body[data-rel="3.4"] .r35,body[data-rel="3.4"] .r36,body[data-rel="3.5"] .r36{display:none!important}
+.later{display:none}
+body[data-rel="3.3"] .later.until34,body[data-rel="3.3"] .later.until35,body[data-rel="3.4"] .later.until35{display:block}
+</style>
+</head>
+<body data-rel="3.3">
+
+<div class="proto"><div>
+  <b>Prototype for ADR-010.</b>
+  <span>Every document, answer and number on this page is invented. Nothing here calls a model or leaves this file.</span>
+  <span>Show the tab as it would be in
+    <span class="seg" id="rel">
+      <button type="button" data-rel="3.3" aria-pressed="true">3.3.0</button>
+      <button type="button" data-rel="3.4" aria-pressed="false">3.4.0</button>
+      <button type="button" data-rel="3.5" aria-pressed="false">3.5.0</button>
+      <button type="button" data-rel="3.6" aria-pressed="false">3.6.0</button>
+    </span>
+  </span>
+</div></div>
+
+<header>
+  <div class="bar"><span class="brand">attestqa</span><span class="where">E:\projects\motorline-tests · example project</span></div>
+  <nav aria-label="Screens">
+    <a href="#">New run</a>
+    <a href="#" aria-current="page">Domain SME</a>
+    <a href="#">Approvals</a>
+    <a href="#">Runs</a>
+    <a href="#">Coverage</a>
+    <a href="#">Settings</a>
+    <a href="#">Set up</a>
+    <a href="#" class="minor">Evaluation</a>
+    <a href="#" class="minor">Memory</a>
+  </nav>
+</header>
+
+<main>
+  <h1>Domain SME</h1>
+  <p class="sub">What this project's documents say about the application under test. Ask it a question; a run asks it too. It answers only from passages it can quote, and says so when the documents do not cover something.</p>
+
+  <div class="tabs" role="tablist" id="tabs">
+    <button type="button" role="tab" aria-selected="true" data-tab="ask">Ask</button>
+    <button type="button" role="tab" aria-selected="false" data-tab="sources">Sources</button>
+    <button type="button" role="tab" aria-selected="false" data-tab="knows">What it knows<span class="chip">3.4.0</span></button>
+    <button type="button" role="tab" aria-selected="false" data-tab="run">In a run<span class="chip">3.5.0</span></button>
+  </div>
+
+  <!-- ================= ASK ================= -->
+  <section id="tab-ask">
+    <div class="card">
+      <h2>Ask a question</h2>
+      <div class="row">
+        <input type="text" id="question" value="What is the logic behind creating car insurance?" aria-label="Your question">
+        <button type="button" class="primary" id="ask">Ask</button>
+      </div>
+      <p class="muted">Try one of these (the prototype answers only these four):</p>
+      <div class="row" id="examples">
+        <button type="button" class="q" data-a="logic">What is the logic behind creating car insurance?</button>
+        <button type="button" class="q" data-a="steps">Give me the steps to create a new user</button>
+        <button type="button" class="q" data-a="conflict">What is the maximum no-claims discount?</button>
+        <button type="button" class="q" data-a="none">How long does a refund take?</button>
+      </div>
+      <p class="muted">A question is sent to the project's model (gpt-5.5, the key in <code>.env</code>) with the passages found for it. The passages are found on this computer first; if none fits, no model is called.</p>
+    </div>
+
+    <!-- answer: logic -->
+    <div class="two ans" id="a-logic">
+      <div class="card answer">
+        <p class="label">Answer</p>
+        <ol>
+          <li>A policy starts as a quote, and a quote needs a driver, a vehicle and a cover start date.<button class="cite" data-p="p1">1</button></li>
+          <li>The cover start date must be today or within the next 30 days.<button class="cite" data-p="p2">2</button></li>
+          <li>A driver under 25 on the start date pays a surcharge of 20% of the base premium.<button class="cite" data-p="p3">3</button></li>
+          <li>A quote is held for 14 days and becomes a policy when the first payment is confirmed.<button class="cite" data-p="p4">4</button></li>
+          <li>Through the API a policy is created with <code>POST /policies</code>; a request without a registration is answered with 422.<button class="cite" data-p="p5">5</button></li>
+        </ol>
+        <div class="r34">
+          <p class="label">What the existing tests show <span class="cls obs">observed</span></p>
+          <ul>
+            <li>The tests create a quote in this order: Drivers, Vehicle, Cover, Review, Pay.<button class="cite" data-p="p6">6</button></li>
+          </ul>
+          <p class="muted">This is what the application did when the test last passed. It is not a statement of what it should do.</p>
+        </div>
+        <details>
+          <summary>1 sentence was dropped by the check</summary>
+          <p class="dropped">A quote can be extended once for another 14 days.</p>
+          <p class="muted">The words it quoted are not in the passage it named, so it is not shown as an answer.</p>
+        </details>
+        <p class="foot">5 sentences, each with its quote found in the passage named · 18 passages given to the model · 2 calls · tokens and cost shown here · saved as question 7</p>
+      </div>
+      <div>
+        <p class="label">The passages the answer rests on</p>
+        <div class="case passage" id="p1"><p><b>1</b> · <b>docs/requirements/quote-rules.md</b> › Creating a quote <span class="cls spec">specified</span></p><p class="muted">lines 12–19 · changed 3 Mar 2026</p><p class="txt">A quote is the first step of every policy. <mark>A quote cannot be saved without a driver, a vehicle and a cover start date.</mark> The customer may add a second driver before the review step.</p></div>
+        <div class="case passage" id="p2"><p><b>2</b> · <b>docs/requirements/quote-rules.md</b> › Creating a quote › Dates <span class="cls spec">specified</span></p><p class="muted">lines 21–26 · changed 3 Mar 2026</p><p class="txt"><mark>The cover start date is today or a date no more than 30 days ahead.</mark> A date in the past is refused with the message "Choose today or a later date".</p></div>
+        <div class="case passage" id="p3"><p><b>3</b> · <b>docs/requirements/underwriting.pdf</b> › 3.2 Surcharges <span class="cls spec">specified</span></p><p class="muted">page 7 · changed 18 Sep 2026</p><p class="txt"><mark>Drivers aged under 25 on the cover start date carry a surcharge of 20% of the base premium.</mark> The surcharge is applied before any discount.</p></div>
+        <div class="case passage" id="p4"><p><b>4</b> · <b>docs/requirements/quote-rules.md</b> › From quote to policy <span class="cls spec">specified</span></p><p class="muted">lines 40–47 · changed 3 Mar 2026</p><p class="txt"><mark>A quote is held for 14 days. It becomes a policy when the first payment is confirmed.</mark> An unpaid quote is removed after that time.</p></div>
+        <div class="case passage" id="p5"><p><b>5</b> · <b>docs/api/policy-api.yaml</b> › POST /policies <span class="cls spec">specified</span></p><p class="muted">operation createPolicy · changed 30 Oct 2026</p><p class="txt mono">responses: "201": Policy created · <mark>"422": Validation failed: registration is required</mark></p></div>
+        <div class="case passage r34" id="p6"><p><b>6</b> · <b>tests/quote-happy-path.spec.ts</b> › "a customer buys a policy" <span class="cls obs">observed</span></p><p class="muted">lines 14–52 · changed 20 Nov 2026 · last passed 2 Dec 2026</p><p class="txt mono"><mark>drivers.addDriver → vehicle.enterRegistration → cover.chooseStartDate → review.confirm → pay.withCard</mark></p></div>
+        <details><summary>12 more passages were given and not quoted</summary><p class="muted">Listed here with the same details, so that a reader can see what the model was told and did not use.</p></details>
+      </div>
+    </div>
+
+    <!-- answer: steps -->
+    <div class="two ans" id="a-steps" hidden>
+      <div class="card answer">
+        <p class="label">Answer</p>
+        <p>The documents give this as one procedure, shown whole:<button class="cite" data-p="s1">1</button></p>
+        <ol>
+          <li>Sign in as an administrator.</li>
+          <li>Open <b>Admin</b>, then <b>Users</b>.</li>
+          <li>Choose <b>Add user</b>.</li>
+          <li>Enter the name and the work email. The email must not belong to another user.</li>
+          <li>Choose one role: Agent, Underwriter or Administrator.</li>
+          <li>Choose <b>Send invitation</b>. The user is listed as "Invited" until they set a password.</li>
+        </ol>
+        <div class="r34">
+          <p class="label">What the existing tests show <span class="cls obs">observed</span></p>
+          <ul><li>The test repository already has a method for this: <code>AdminUsersPage.createUser(name, email, role)</code>.<button class="cite" data-p="s2">2</button></li></ul>
+        </div>
+        <p class="foot">6 steps from one passage, each found in it · the whole section was given because the match was inside a numbered procedure · saved as question 8</p>
+      </div>
+      <div>
+        <p class="label">The passages the answer rests on</p>
+        <div class="case passage" id="s1"><p><b>1</b> · <b>docs/admin/user-management.docx</b> › Creating a user <span class="cls spec">specified</span></p><p class="muted">whole section · changed 11 Aug 2026</p><p class="txt"><mark>1. Sign in as an administrator. 2. Open Admin, then Users. 3. Choose Add user. 4. Enter the name and the work email. The email must not belong to another user. 5. Choose one role: Agent, Underwriter or Administrator. 6. Choose Send invitation. The user is listed as "Invited" until they set a password.</mark></p></div>
+        <div class="case passage r34" id="s2"><p><b>2</b> · <b>tests/pages/admin-users.page.ts</b> › AdminUsersPage.createUser <span class="cls obs">observed</span></p><p class="muted">line 31 · changed 4 Oct 2026 · used by 3 tests, last passed 2 Dec 2026</p><p class="txt mono"><mark>async createUser(name: string, email: string, role: Role)</mark></p></div>
+      </div>
+    </div>
+
+    <!-- answer: conflict -->
+    <div class="two ans" id="a-conflict" hidden>
+      <div class="card answer">
+        <p class="label">Answer</p>
+        <p class="verdict"><span class="status waiting">the documents disagree</span></p>
+        <ul>
+          <li>One document says the no-claims discount is capped at 60%.<button class="cite" data-p="c1">1</button></li>
+          <li>Another says the maximum is 65%.<button class="cite" data-p="c2">2</button></li>
+        </ul>
+        <p class="warn">The tool does not choose between them. In a run the story's own value is used; if the story gives none, the approver is shown both passages.</p>
+        <p class="foot">2 sentences, each with its quote found · saved as question 9</p>
+      </div>
+      <div>
+        <p class="label">The passages the answer rests on</p>
+        <div class="case passage" id="c1"><p><b>1</b> · <b>docs/requirements/quote-rules.md</b> › Discounts <span class="cls spec">specified</span></p><p class="muted">lines 58–63 · changed 3 Mar 2026</p><p class="txt"><mark>The no-claims discount is capped at 60%.</mark> It grows by 10 points for each claim-free year.</p></div>
+        <div class="case passage" id="c2"><p><b>2</b> · <b>docs/requirements/underwriting.pdf</b> › 4.1 No-claims discount <span class="cls spec">specified</span></p><p class="muted">page 9 · changed 18 Sep 2026</p><p class="txt"><mark>No-claims discount: maximum 65%.</mark></p></div>
+      </div>
+    </div>
+
+    <!-- answer: not covered -->
+    <div class="two ans" id="a-none" hidden>
+      <div class="card answer">
+        <p class="label">Answer</p>
+        <p class="verdict"><span class="status missing">not covered by the documents</span></p>
+        <p>No passage that was read says how long a refund takes.</p>
+        <p class="muted">Add the document that states it and read the sources again, or ask the person who owns the requirement.</p>
+        <p class="foot">No model was called · cost nothing · saved as question 10</p>
+      </div>
+      <div>
+        <p class="label">The nearest passages, none close enough to answer from</p>
+        <div class="case passage"><p><b>docs/requirements/quote-rules.md</b> › Cancelling a policy <span class="cls spec">specified</span></p><p class="muted">lines 70–78 · changed 3 Mar 2026</p><p class="txt">A policy can be cancelled within 14 days of its start. The unused premium is returned to the card that paid.</p></div>
+      </div>
+    </div>
+
+    <h2>Questions asked</h2>
+    <div class="card scroll">
+      <table>
+        <tr><th>When</th><th>Question</th><th>Result</th><th>Sentences</th><th>Cost</th></tr>
+        <tr><td>13 Dec, 10:42</td><td>How long does a refund take?</td><td><span class="status missing">not covered</span></td><td>0</td><td>none</td></tr>
+        <tr><td>13 Dec, 10:40</td><td>What is the maximum no-claims discount?</td><td><span class="status waiting">documents disagree</span></td><td>2</td><td>shown here</td></tr>
+        <tr><td>13 Dec, 10:37</td><td>Give me the steps to create a new user</td><td><span class="status done">answered</span></td><td>6</td><td>shown here</td></tr>
+        <tr><td>13 Dec, 10:31</td><td>What is the logic behind creating car insurance?</td><td><span class="status done">answered</span></td><td>5, 1 dropped</td><td>shown here</td></tr>
+      </table>
+      <p class="muted">Each row opens the answer as it was given, with the passages as they were then. An answer is never used as a source for a later one.</p>
+    </div>
+  </section>
+
+  <!-- ================= SOURCES ================= -->
+  <section id="tab-sources" hidden>
+    <div class="card">
+      <h2>Where the knowledge comes from</h2>
+      <p class="muted">Reading calls no model. <b>Specified</b> sources say what the application should do. <b>Observed</b> sources show what it did when someone looked; they never decide an expected result.</p>
+      <div class="scroll"><table>
+        <tr><th>Source</th><th>Where</th><th>Class</th><th>Read</th><th>State</th><th></th></tr>
+        <tr><td><b>Specification files</b><br><span class="muted">Markdown, text, Word, PDF</span></td><td class="mono">docs/requirements<br>docs/admin</td><td><span class="cls spec">specified</span></td><td>9 files, 214 passages</td><td><span class="status done">read</span> 13 Dec</td><td><button class="folder">Change</button></td></tr>
+        <tr><td><b>API documents</b><br><span class="muted">OpenAPI</span></td><td class="mono">docs/api/policy-api.yaml</td><td><span class="cls spec">specified</span></td><td>31 operations, 18 schemas</td><td><span class="status waiting">changed since read</span></td><td><button class="folder">Read again</button></td></tr>
+        <tr class="r34"><td><b>Confluence pages</b><br><span class="muted">Atlassian Cloud</span></td><td>space POLICY, under "Policy admin"</td><td><span class="cls spec">specified</span></td><td>46 pages, 388 passages</td><td><span class="status done">read</span> 12 Dec</td><td><button class="folder">Change</button></td></tr>
+        <tr class="r34"><td><b>Old test cases</b><br><span class="muted">Azure DevOps Test Plans, spreadsheets</span></td><td>plan 12 "Regression", 3 suites</td><td><span class="cls obs">observed</span></td><td>162 cases</td><td><span class="status done">read</span> 12 Dec</td><td><button class="folder">Change</button></td></tr>
+        <tr class="r34"><td><b>Test repository</b><br><span class="muted">a folder on this computer</span></td><td class="mono">E:\projects\motorline-tests</td><td><span class="cls obs">observed</span></td><td>78 tests, 14 pages</td><td><span class="status done">read</span> at commit 4f1c2aa</td><td><button class="folder">Sync</button></td></tr>
+        <tr class="r35"><td><b>Screen pictures</b></td><td class="mono">docs/screens</td><td><span class="cls obs">observed</span></td><td>23 pictures</td><td><span class="status done">read</span> 12 Dec</td><td><button class="folder">Change</button></td></tr>
+        <tr class="r36"><td><b>The running application</b></td><td class="mono">https://staging.motorline.example</td><td><span class="cls obs">observed</span></td><td>14 pages walked</td><td><span class="status done">read</span> 11 Dec</td><td><button class="folder">Walk again</button></td></tr>
+      </table></div>
+      <div class="row"><button class="primary">Read everything again</button><button>Add a source</button></div>
+      <p class="later until34 muted">Confluence pages, old test cases and the test repository arrive in 3.4.0; screen pictures in 3.5.0; the running application in 3.6.0.</p>
+    </div>
+
+    <div class="card">
+      <h2>Left out, and why</h2>
+      <ul class="checks">
+        <li><b>docs/requirements/signed-terms.pdf</b> — pages 3 to 9 are pictures of text with no text layer. Pages 1 and 2 are read.</li>
+        <li><b>docs/requirements/old/</b> — named in the list of folders not to read.</li>
+        <li class="r34"><b>tests/.auth/agent.json</b> — a saved sign-in. Files of this kind are never read.</li>
+        <li class="r34"><b>tests/data/users.ts</b> — read, with 4 passwords replaced by <code>[SECRET]</code> before anything was stored.</li>
+      </ul>
+    </div>
+
+    <div class="card r34">
+      <h2>Search by meaning</h2>
+      <p><span class="status done">on</span>  OpenAI <code>text-embedding-3-small</code> · 2,140 passages · built 12 Dec</p>
+      <p class="muted">With this on, the text of every passage is sent to OpenAI once to be turned into numbers, and each question is sent too. The numbers are kept in one file in this project. Turned off, questions are matched by their words only, on this computer.</p>
+      <div class="row"><button>Turn off</button><button>Change the provider</button></div>
+    </div>
+  </section>
+
+  <!-- ================= WHAT IT KNOWS ================= -->
+  <section id="tab-knows" hidden>
+    <p class="later until34 card">This part arrives in <b>3.4.0</b>, when the test repository is read. Choose 3.4.0 or later at the top of the page to see it.</p>
+    <div class="r34">
+      <p class="sub">Read from the test repository by a parser, with no model. Every entry has its file and line. All of it is <span class="cls obs">observed</span>.</p>
+      <div class="tiles">
+        <div class="tile"><b>14</b><span>pages</span></div>
+        <div class="tile"><b>212</b><span>elements with a locator</span></div>
+        <div class="tile"><b>96</b><span>page-object methods</span></div>
+        <div class="tile"><b>41</b><span>reusable steps</span></div>
+        <div class="tile"><b>78</b><span>tests, 71 passed last time</span></div>
+      </div>
+
+      <div class="card">
+        <h2>Pages</h2>
+        <div class="scroll"><table>
+          <tr><th>Page</th><th>File</th><th>Elements</th><th>Methods</th><th>Tests that use it</th><th>Last passed</th></tr>
+          <tr><td><b>QuoteCoverPage</b></td><td class="mono">tests/pages/quote-cover.page.ts</td><td>18</td><td>7</td><td>12</td><td>2 Dec 2026</td></tr>
+          <tr><td>AdminUsersPage</td><td class="mono">tests/pages/admin-users.page.ts</td><td>11</td><td>5</td><td>3</td><td>2 Dec 2026</td></tr>
+          <tr><td>PaymentPage</td><td class="mono">tests/pages/payment.page.ts</td><td>9</td><td>4</td><td>6</td><td><span class="bad">failed 2 Dec 2026</span></td></tr>
+        </table></div>
+        <h3>QuoteCoverPage: elements</h3>
+        <div class="scroll"><table>
+          <tr><th>Element</th><th>Locator</th><th>Kind</th><th>Line</th><th class="r35">On the live page</th></tr>
+          <tr><td>Cover start date</td><td class="mono">getByLabel('Cover start date')</td><td><span class="status done">by label</span></td><td>14</td><td class="r35"><span class="good">✓ one match, 13 Dec</span></td></tr>
+          <tr><td>Continue</td><td class="mono">getByRole('button', { name: 'Continue' })</td><td><span class="status done">by role</span></td><td>15</td><td class="r35"><span class="good">✓ one match, 13 Dec</span></td></tr>
+          <tr><td>Premium total</td><td class="mono">locator('#root &gt; div:nth-child(3) span.total')</td><td><span class="status missing">by position</span></td><td>22</td><td class="r35"><span class="bad">✗ no match, 13 Dec</span></td></tr>
+          <tr><td>Excess option</td><td class="mono">getByTestId(`excess-${amount}`)</td><td><span class="status waiting">built at run time</span></td><td>27</td><td class="r35"><span class="muted">cannot be tried without a value</span></td></tr>
+        </table></div>
+        <p class="muted">A locator by role, label or test id is preferred when a script is written. One by position is offered last and marked.</p>
+      </div>
+
+      <div class="card">
+        <h2>Flows the tests walk</h2>
+        <div class="scroll"><table>
+          <tr><th>Flow</th><th>Pages in order</th><th>Tests</th><th>Linked old cases</th></tr>
+          <tr><td>Buy a policy</td><td>Drivers → Vehicle → Cover → Review → Pay</td><td>9</td><td>TC-1042, TC-1043</td></tr>
+          <tr><td>Create a user</td><td>Sign in → Admin → Users → Add user</td><td>3</td><td>TC-0310</td></tr>
+          <tr><td>Cancel a policy</td><td>Policies → Policy → Cancel</td><td><span class="bad">0</span></td><td>TC-1107 (manual only)</td></tr>
+        </table></div>
+        <p class="muted">"Cancel a policy" is known from an old manual test case only: nobody has automated it.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= IN A RUN ================= -->
+  <section id="tab-run" hidden>
+    <p class="later until35 card">This part arrives in <b>3.5.0</b>, when the design step and the script step use the knowledge base. Choose 3.5.0 or later at the top of the page to see it.</p>
+    <div class="r35">
+      <p class="sub">How the knowledge base appears at the design approval of a run. This is the Approvals screen, shown here for the design.</p>
+      <div class="card wait">
+        <p class="label">AB#214 · Young-driver surcharge on a quote</p>
+        <h3>Criterion 2: a driver under 25 pays the young-driver surcharge</h3>
+
+        <p class="label">What the Domain SME was asked for this criterion</p>
+        <div class="scroll"><table>
+          <tr><th>Question</th><th>Result</th><th>Rests on</th></tr>
+          <tr><td>Rules and limits on the fields involved</td><td><span class="status done">answered</span></td><td>underwriting.pdf p. 7 <span class="cls spec">specified</span></td></tr>
+          <tr><td>What must be true first, and how to get there</td><td><span class="status done">answered</span></td><td>quote-rules.md › Creating a quote <span class="cls spec">specified</span>; quote-happy-path.spec.ts <span class="cls obs">observed</span></td></tr>
+          <tr><td>Valid, invalid and boundary values</td><td><span class="status done">answered</span></td><td>underwriting.pdf p. 7 <span class="cls spec">specified</span></td></tr>
+          <tr><td>Other features that share the data or the screen</td><td><span class="status done">answered</span></td><td>quote-rules.md › Discounts <span class="cls spec">specified</span></td></tr>
+          <tr><td>Roles and permissions</td><td><span class="status missing">not covered</span></td><td>—</td></tr>
+          <tr><td>Tests that already cover the area</td><td><span class="status done">answered</span></td><td>2 tests, 1 old case <span class="cls obs">observed</span></td></tr>
+        </table></div>
+
+        <p class="label" style="margin-top:14px">Proposed test cases</p>
+        <div class="case">
+          <p><b>TC-1</b> A driver aged 24 on the cover start date is charged the surcharge</p>
+          <p>expect: the premium shows a surcharge of 20% of the base premium</p>
+          <p class="muted">story: criterion 2 · document: underwriting.pdf › 3.2 Surcharges says "Drivers aged under 25 on the cover start date carry a surcharge of 20% of the base premium." <span class="cls spec">specified</span></p>
+        </div>
+        <div class="case">
+          <p><b>TC-2</b> A driver who turns 25 on the cover start date is not charged <span class="chip">boundary</span></p>
+          <p>expect: no surcharge line is shown</p>
+          <p class="muted">document: the same passage; the age is taken "on the cover start date" <span class="cls spec">specified</span></p>
+        </div>
+        <div class="case">
+          <p><b>TC-3</b> The surcharge is applied before the no-claims discount <span class="chip">other feature</span></p>
+          <p>expect: the discount is taken from the premium with the surcharge in it</p>
+          <p class="muted">document: underwriting.pdf › 3.2 Surcharges says "The surcharge is applied before any discount." <span class="cls spec">specified</span></p>
+        </div>
+        <div class="case">
+          <p><b>TC-4</b> An agent can remove the surcharge by hand <span class="status waiting">rests on no passage</span></p>
+          <p>expect: the surcharge line is removed after the agent confirms</p>
+          <p class="muted">No document or story text supports this. Remove it, or correct it, before you approve.</p>
+        </div>
+
+        <p class="warn"><b>Already tested:</b> "young driver pays more" in <code>tests/quote-surcharge.spec.ts</code> line 9 covers TC-1. The tool proposes to keep the existing test and add TC-2 and TC-3.</p>
+        <p class="label">What the documents did not answer</p>
+        <ul class="checks">
+          <li>Which roles may see or change the surcharge. You may want to ask the person who owns the story.</li>
+        </ul>
+        <div class="row"><button class="primary">Approve</button><button>Correct</button><button>Deny</button></div>
+      </div>
+
+      <div class="card">
+        <h2>What the script step was given for TC-2</h2>
+        <p class="muted">Only what this one test touches, from the catalogue.</p>
+        <ul class="checks">
+          <li>2 pages: <code>QuoteDriversPage</code>, <code>QuoteCoverPage</code></li>
+          <li>5 methods, 9 locators (8 by role or label, 1 by test id)</li>
+          <li>1 passing test as an example of this project's style: <code>tests/quote-happy-path.spec.ts</code></li>
+        </ul>
+        <p class="label">Checked in code after the script was written</p>
+        <ul class="checks">
+          <li><span class="good">✓</span> Every method, step and import it uses exists in the repository.</li>
+          <li><span class="good">✓</span> Every locator it uses matched one element on the live page.</li>
+          <li><span class="status waiting">look</span> It adds a locator for "Date of birth" that nearly matches <code>QuoteDriversPage.dateOfBirth</code> (line 12). Use the existing one?</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  function all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+
+  // Which release the page is shown as.
+  all("#rel button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      document.body.setAttribute("data-rel", b.getAttribute("data-rel"));
+      all("#rel button").forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+    });
+  });
+
+  // The four parts of the tab.
+  all("#tabs button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      all("#tabs button").forEach(function (x) { x.setAttribute("aria-selected", x === b ? "true" : "false"); });
+      ["ask", "sources", "knows", "run"].forEach(function (n) {
+        document.getElementById("tab-" + n).hidden = n !== b.getAttribute("data-tab");
+      });
+    });
+  });
+
+  // The example questions.
+  var input = document.getElementById("question");
+  function show(name) {
+    all(".ans").forEach(function (a) { a.hidden = a.id !== "a-" + name; });
+    all(".passage.on").forEach(function (p) { p.classList.remove("on"); });
+    all(".cite").forEach(function (c) { c.setAttribute("aria-pressed", "false"); });
+  }
+  all("#examples button").forEach(function (b) {
+    b.addEventListener("click", function () { input.value = b.textContent; show(b.getAttribute("data-a")); });
+  });
+  document.getElementById("ask").addEventListener("click", function () {
+    var found = all("#examples button").filter(function (b) { return b.textContent.trim().toLowerCase() === input.value.trim().toLowerCase(); })[0];
+    show(found ? found.getAttribute("data-a") : "none");
+  });
+
+  // A citation number shows its passage.
+  all(".cite").forEach(function (c) {
+    c.setAttribute("aria-pressed", "false");
+    c.setAttribute("title", "Show the passage");
+    c.addEventListener("click", function () {
+      all(".passage.on").forEach(function (p) { p.classList.remove("on"); });
+      all(".cite").forEach(function (x) { x.setAttribute("aria-pressed", x === c ? "true" : "false"); });
+      var p = document.getElementById(c.getAttribute("data-p"));
+      if (p) { p.classList.add("on"); p.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
+    });
+  });
+})();
+</script>
+</body>
+</html>
