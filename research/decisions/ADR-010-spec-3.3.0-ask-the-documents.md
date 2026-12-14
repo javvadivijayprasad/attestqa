@@ -1,6 +1,6 @@
 # Functional specification — 3.3.0, Domain SME part 1: ask the documents
 
-Date: 2026-12-13 · Status: draft for the maintainer to approve · Follows ADR-010
+Date: 2026-12-13 · Status: approved by the maintainer on 13 Dec 2026, with the six decisions of §12 as written · Follows ADR-010
 
 This says what 3.3.0 does, as numbered requirements. Each one can be tested, and every test case
 written for 3.3.0 names the requirement it proves. The tests are written before the code. Where
