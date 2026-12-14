@@ -1,6 +1,6 @@
 # Test cases — 3.3.0, Domain SME part 1: ask the documents
 
-Date: 2026-12-13 · Status: approved by the maintainer on 14 Dec 2026 · Proves the functional
+Date: 2026-12-13 · Status: approved by the maintainer on 14 Dec 2026; six cases added the same day for the specification's items 7 and 8 · Proves the functional
 specification `ADR-010-spec-3.3.0-ask-the-documents.md`
 
 Every case names the requirement it proves. Every requirement has at least one case; the table in
@@ -50,13 +50,16 @@ and the gold file use it.
 | --- | --- | --- | --- | --- |
 | T-R-08a | R-08 | U | `api.yaml` with `openapi: 3.0.3` | read as an API document |
 | T-R-08b | R-08 | U | `api.json` with `"openapi": "3.1.0"` | read as an API document |
+| T-R-08e | R-08 | U | `api.yaml` with `openapi: 3.2.0` | read as an API document |
+| T-R-08f | R-08 | U | a file with `openapi: 4.0.0` | left out with a reason that names 4.0.0 |
 | T-R-08c | R-08 | U | `docker-compose.yml`, `package.json` in the same folder | not read, and not listed as left out |
 | T-R-08d | R-08 | U | a YAML file that does not parse | not read, not listed, nothing thrown |
 | T-R-09a | R-09 | U | a file with `swagger: "2.0"` | left out with "Swagger 2.0: convert it to OpenAPI 3" |
 | T-R-10a | R-10 | U | two paths with three operations | three operation passages, each with summary, parameters, request body and responses |
-| T-R-10b | R-10 | U | a response that is `$ref: '#/components/schemas/Product'` | the passage holds Product's fields, not the reference |
+| T-R-10b | R-10 | U | a response that is `$ref: '#/components/responses/NotFound'`, which itself refers to `#/components/schemas/Error` | the passage holds the response's description and Error's fields, and neither reference |
 | T-R-10c | R-10 | U | a schema that refers to itself | the passage is built and ends; the inner reference is kept as written |
 | T-R-10d | R-10 | U | a parameter declared on the path, not the operation | it is in each operation's passage |
+| T-R-10e | R-10 | U | a path with a `query` operation and one under `additionalOperations` | two operation passages, shown as "QUERY /products" and by the other method's name |
 | T-R-11a | R-11 | U | four schemas under `components.schemas` | four schema passages |
 | T-R-12a | R-12 | U | `$ref: './other.yaml#/X'` and `$ref: 'https://…'` | neither is opened; the passage keeps the text; no network request is made |
 | T-R-13a | R-13 | U | an operation with `example` and `examples` holding the word "hunter2" | "hunter2" is in no passage |
@@ -69,7 +72,10 @@ and the gold file use it.
 
 | Case | Proves | Level | Given | Expect |
 | --- | --- | --- | --- | --- |
-| T-R-01a | R-01 | U | the Markdown, text and Word fixtures the test has today | the same passage ids as recorded from 3.2.0, one for one |
+| T-R-01a | R-01 | U | the Markdown and text fixtures the test has today, and a Word file with no numbered list | the same passage ids as recorded from 3.2.0, one for one |
+| T-R-22a | R-22 | U | a Word list of nine steps numbered through the style "List Number" (the Toolshop guide) | the nine paragraphs start "1." to "9." |
+| T-R-22b | R-22 | U | a Word list numbered on the paragraphs themselves, beside a bullet list | the first has numbers; the bullet list has none |
+| T-R-22c | R-22 | U | two numbered lists with a heading between, the second with an inner level | each list starts at 1; the inner level starts at 1 |
 | T-R-18a | R-18 | U | `<ledger root>/sme/questions.jsonl` inside a named folder | not read |
 | T-R-18b | R-18 | U | a PDF under `playwright-report` and one under `node_modules` | neither is read |
 | T-R-19a | R-19 | U | a build with the network calls of the process replaced by ones that fail the test | the build succeeds; none was called; no model client was made |
@@ -252,7 +258,7 @@ E-13's two times are proposals to agree.
 
 | Group | Requirements | Covered by |
 | --- | --- | --- |
-| R | R-01 to R-21 | T-R-01a to T-R-21a |
+| R | R-01 to R-22 | T-R-01a to T-R-22c |
 | S | S-01 to S-10 | T-S-01a to T-S-10b |
 | A | A-01 to A-15 | T-A-01a to T-A-15b |
 | U | U-01 to U-18 | T-U-01a to T-U-18b |
@@ -261,5 +267,5 @@ E-13's two times are proposals to agree.
 | N | N-01 to N-06 | T-N-01a to T-N-06b, T-S-10a |
 | E | E-01 to E-04 | T-E-01a to T-E-04a |
 
-85 requirements. 150 cases run in `npm test` with no model: 121 unit, 2 replay, 27 page. 13 more
+86 requirements. 156 cases run in `npm test` with no model: 127 unit, 2 replay, 27 page. 13 more
 are run by hand with the real model before the release.

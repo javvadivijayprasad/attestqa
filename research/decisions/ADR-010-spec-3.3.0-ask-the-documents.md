@@ -1,6 +1,6 @@
 # Functional specification — 3.3.0, Domain SME part 1: ask the documents
 
-Date: 2026-12-13 · Status: approved by the maintainer on 13 Dec 2026, with the six decisions of §12 as written · Follows ADR-010
+Date: 2026-12-13 · Status: approved by the maintainer on 13 Dec 2026, with the six decisions of §12 as written; changed on 14 Dec 2026 with his approval (R-01, R-08, R-10, R-22, N-02, N-04; §12 items 7 and 8), and made exact in R-14 and E-01 when the gold file was written · Follows ADR-010
 
 This says what 3.3.0 does, as numbered requirements. Each one can be tested, and every test case
 written for 3.3.0 names the requirement it proves. The tests are written before the code. Where
@@ -39,20 +39,20 @@ A run changes in one way only: `docs.search` can return a passage from a PDF or 
 
 | No. | Requirement |
 | --- | --- |
-| R-01 | Markdown, text and Word files are read and cut exactly as in 3.2.0. The id of every passage from them is the same as in 3.2.0. |
+| R-01 | Markdown, text and Word files are read and cut exactly as in 3.2.0. The id of every passage from them is the same as in 3.2.0. The one exception is a Word passage that holds a numbered list (R-22): its text gains the numbers, so its id changes. |
 | R-02 | A `.pdf` file in a named folder is read. Its text is taken from the text layer; no picture is turned into text. |
 | R-03 | Every passage from a PDF carries the page it starts on, and the last page when it runs over. The tab and `aqa ask` show "page 7", not a line range. |
 | R-04 | A PDF's own headings (its outline, when it has one) give the heading path. A PDF with no outline has passages with a page and no heading. |
 | R-05 | A page with fewer than 20 characters of text is not read. The file is listed under "Left out, and why" with the page numbers, and the other pages are read. |
 | R-06 | A PDF that needs a password, or that cannot be parsed, is left out with that reason. Reading the other files goes on. |
 | R-07 | A table in a PDF or a Word file is kept in one passage when it fits the size limit; when it does not, it is cut between rows and each piece starts with the header row. |
-| R-08 | A `.yaml`, `.yml` or `.json` file whose top level has an `openapi` key with a version 3.0 or 3.1 is read as an API document. Another YAML or JSON file is not read and is not listed as left out. |
+| R-08 | A `.yaml`, `.yml` or `.json` file whose top level has an `openapi` key with any version 3 (3.0, 3.1, 3.2 and later 3.x) is read as an API document. A file whose `openapi` key has another version is left out with the reason naming the version. Another YAML or JSON file is not read and is not listed as left out. |
 | R-09 | A file with a top-level `swagger: "2.0"` key is left out with the reason "Swagger 2.0: convert it to OpenAPI 3". |
-| R-10 | An API document gives one passage for each operation (method and path): summary, description, parameters, request body and responses, with every `$ref` inside the same file replaced by what it points to. |
+| R-10 | An API document gives one passage for each operation (method and path): summary, description, parameters, request body and responses, with every `$ref` inside the same file replaced by what it points to. An operation is read whatever its method is called: `query` of OpenAPI 3.2 and the methods under `additionalOperations` are operations like `get` and `post`. |
 | R-11 | An API document gives one passage for each named schema under `components.schemas`. |
 | R-12 | A `$ref` to another file or to an address is not followed. The passage keeps the reference as written. |
 | R-13 | Values under `example` and `examples` are not put in a passage. |
-| R-14 | An operation's passage shows as `POST /policies` with its `operationId` when it has one. A schema's passage shows as `schema Policy`. |
+| R-14 | An operation's passage shows as `POST /policies` with its `operationId` when it has one. A schema's passage shows as `schema Policy`. The passage's id is made from the method and the path, or from the schema's name, with no `operationId`: `api.yaml#post-policies@…`, `api.yaml#schema-policy@…`. |
 | R-15 | An operation or schema larger than the size limit is cut between its parts (parameters, request body, each response), and each piece names the operation. |
 | R-16 | Every passage carries its class. Every passage of 3.3.0 is `specified`. |
 | R-17 | The size limits of 3.2.0 hold for the new formats: a file over the limit is left out with the reason. |
@@ -60,6 +60,7 @@ A run changes in one way only: `docs.search` can return a passage from a PDF or 
 | R-19 | Reading calls no model and makes no network request. |
 | R-20 | An index built by 3.2.0 still answers `docs.search` in a run. The Sources part says the documents must be read again before a question can be asked. |
 | R-21 | Reading the same files twice gives the same passages with the same ids. |
+| R-22 | A paragraph of a Word numbered list starts with its place in the list as a number and a full stop ("1.", "2."), as a Markdown list does. This holds whether the paragraph is numbered itself or through its style. Each list and each level counts from 1. A bullet list gets no number. A list that Word shows with letters or Roman numerals is written with numbers. |
 
 ## 4. Finding passages for a question
 
@@ -145,9 +146,9 @@ A run changes in one way only: `docs.search` can return a passage from a PDF or 
 | No. | Requirement |
 | --- | --- |
 | N-01 | A project that names no document folder has the same config hash, the same instructions to the model and the same tools as on 3.2.0. |
-| N-02 | A project with Markdown, text and Word files only gets the same five passages from `docs.search` for the same query as on 3.2.0. |
+| N-02 | A project with Markdown, text and Word files only gets the same five passages from `docs.search` for the same query as on 3.2.0. A Word passage that holds a numbered list is the same passage with its numbers added (R-22). |
 | N-03 | Every recorded run replays as it did: `aqa check-rules` over the kept ledgers reports no new difference. |
-| N-04 | A design carried from an earlier run that cites a Markdown, text or Word passage is still reused when the document has not changed. |
+| N-04 | A design carried from an earlier run that cites a Markdown, text or Word passage is still reused when the document has not changed. A design that cites a Word passage holding a numbered list is designed again once, because that passage's text has changed (R-22). |
 | N-05 | No event kind, payload, exit code of `aqa run`, config key or approval file changes. `aqa ask`, the record of questions and two optional passage fields (class, page) are added. |
 | N-06 | The package starts and runs a story with no PDF in the project without loading the PDF reader. |
 
@@ -155,7 +156,7 @@ A run changes in one way only: `docs.search` can return a passage from a PDF or 
 
 | No. | Requirement |
 | --- | --- |
-| E-01 | The gold file of `aqa eval` gains a list of questions to ask: the question, the passages that answer it or none, and the values a right answer must hold. |
+| E-01 | The gold file of `aqa eval` gains a list of questions to ask: the question, the passages that answer it or none, and the values a right answer must hold. The list is the key `ask`; each question has `id`, `question`, `expect` (`answered`, `not_covered` or `disagree`), `passages`, `values`, and may have `never` (words no answer may hold) and `steps` (how many steps a procedure has). |
 | E-02 | `aqa eval` reports, for those questions: how often a right passage is among those taken (S-02); the share of sentences verified; how often "not covered" was said when it should be, and how often when it should not. |
 | E-03 | The first part of E-02, and S-06 and S-07, are measured with no model call. |
 | E-04 | The bars are checked in code and marked met, missed or not measured, as the bars of 12 Nov 2026 are. |
@@ -202,3 +203,9 @@ After this specification is approved, in this order:
 5. **No limit on the number of questions.** Each question is small and recorded with its cost. A
    limit can be a setting later if it is wanted.
 6. **The bars of §10.**
+7. **Any OpenAPI 3.x, and any method** (R-08, R-10), decided on 14 Dec 2026. Writing the Toolshop
+   document set showed that the application's own API document is version 3.2.0 and uses the
+   `QUERY` method. The first text named 3.0 and 3.1 only.
+8. **A Word numbered list keeps its numbers** (R-22), decided on 14 Dec 2026. The 3.2.0 reader
+   drops them, so a procedure written in Word could not be recognised as one (S-03, S-04). The
+   price is that such passages get new ids (R-01, N-02, N-04).

@@ -75,9 +75,22 @@ The Word and PDF files are made by `scripts/sme-docs/`.
   API document at all. That is the starting point the 3.3.0 tests fail from.
 - Today's scrubber turns the planted key into `api_key = [REDACTED]`.
 
+## The questions
+
+`TestRunApplication/toolshop/toolshop-ask.gold.json` holds 64 questions over this set, in the form
+of the specification's E-01: 49 that the documents answer (two of them procedures, with the number
+of steps), one where the documents disagree, and 14 that no document covers. It sits beside `docs/`,
+not inside it. The passage names of the Markdown and Word files were checked against the index the
+3.2.0 reader builds. The names of the PDF and API passages (`…pdf#1-customer-fields`,
+`…yaml#post-users-login`, `…yaml#schema-userrequest`) are what the specification says they will
+be (R-04, R-14); nothing can check them until the reader exists. The file is not read by today's
+`aqa eval`, whose reader refuses a key it does not know.
+
 ## What writing the set showed about the specification
 
-Three things for the maintainer to decide; the specification is approved and is not changed here.
+Three things. The maintainer approved the two proposals on 14 Dec 2026; they are in the
+specification as R-08, R-10 and R-22, with the test cases T-R-08e, T-R-08f, T-R-10e and T-R-22a
+to T-R-22c.
 
 1. **R-08 names OpenAPI 3.0 and 3.1. Toolshop's own API document says `openapi: 3.2.0`.** It also
    uses the new `QUERY` method. Proposed: R-08 accepts any 3.x version, and an operation is read
