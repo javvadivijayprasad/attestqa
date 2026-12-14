@@ -1,6 +1,6 @@
 # Test cases — 3.3.0, Domain SME part 1: ask the documents
 
-Date: 2026-12-13 · Status: draft for the maintainer to approve · Proves the functional
+Date: 2026-12-13 · Status: approved by the maintainer on 14 Dec 2026 · Proves the functional
 specification `ADR-010-spec-3.3.0-ask-the-documents.md`
 
 Every case names the requirement it proves. Every requirement has at least one case; the table in

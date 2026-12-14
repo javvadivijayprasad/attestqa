@@ -1,0 +1,540 @@
+openapi: 3.1.0
+info:
+  title: Toolshop API (reduced description for attestqa's tests)
+  version: "5.0.0"
+  description: >
+    Twelve operations of the Toolshop REST API, described in attestqa's own words for its tests.
+    The paths, fields, limits and status codes are those of the application's published API
+    document as read on 14 Dec 2026. This is not a document of the Toolshop project and it does
+    not describe the whole API.
+servers:
+  - url: http://localhost:8091
+    description: The local Docker installation
+paths:
+  /users/register:
+    post:
+      operationId: storeUser
+      summary: Register a customer
+      description: Creates a customer account. The customer is not signed in by this call.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserRequest"
+            example:
+              first_name: Ada
+              last_name: Byron
+              email: ada@example.test
+              password: Example#Pass1
+      responses:
+        "201":
+          description: The account was created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "409":
+          $ref: "#/components/responses/DuplicateConflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /users/login:
+    post:
+      operationId: login-customer
+      summary: Sign a customer in
+      description: Exchanges an email address and a password for a bearer token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  format: password
+            examples:
+              customer:
+                value:
+                  email: someone@example.test
+                  password: hunter2-example-only
+      responses:
+        "200":
+          description: A token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The account is disabled.
+        "423":
+          description: The account is locked after too many failed attempts.
+  /products:
+    get:
+      operationId: getProducts
+      summary: List the products
+      description: Returns one page of products. Every filter is optional.
+      parameters:
+        - name: by_brand
+          in: query
+          description: The id of a brand. Only its products are returned.
+          schema:
+            type: string
+        - name: by_category
+          in: query
+          description: The id of a category. Only its products are returned.
+          schema:
+            type: string
+        - name: is_rental
+          in: query
+          description: Set to return the products that are for rent.
+          schema:
+            type: string
+        - name: between
+          in: query
+          description: "A price range, written as price,<lowest>,<highest>. For 10 to 30 it is price,10,30."
+          schema:
+            type: string
+        - name: sort
+          in: query
+          description: "One of name,asc - name,desc - price,asc - price,desc."
+          schema:
+            type: string
+        - name: page
+          in: query
+          description: The number of the page, from 1.
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: One page of products.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedProducts"
+        "404":
+          $ref: "#/components/responses/ItemNotFound"
+  /products/search:
+    get:
+      operationId: searchProduct
+      summary: Search the products by name
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: The words to look for in product names.
+          schema:
+            type: string
+        - name: page
+          in: query
+          description: The number of the page, from 1.
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: One page of the products found. An empty page when none is found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginatedProducts"
+  /products/{productId}:
+    parameters:
+      - name: productId
+        in: path
+        required: true
+        description: The id of the product.
+        schema:
+          type: string
+    get:
+      operationId: getProduct
+      summary: Read one product
+      responses:
+        "200":
+          description: The product.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductResponse"
+        "404":
+          $ref: "#/components/responses/ItemNotFound"
+  /categories/tree:
+    get:
+      operationId: getCategoriesTree
+      summary: Read the categories as a tree
+      parameters:
+        - name: by_category_slug
+          in: query
+          description: The slug of a category. Only that branch is returned.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The top categories, each with its sub-categories.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CategoryResponse"
+  /carts:
+    post:
+      operationId: createCart
+      summary: Create an empty cart
+      description: No sign-in is needed. The id returned is used by the other cart operations.
+      responses:
+        "201":
+          description: The id of the new cart.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+  /carts/{id}:
+    post:
+      operationId: addItem
+      summary: Add a product to a cart
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The id of the cart.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CartItemRequest"
+      responses:
+        "200":
+          description: The product was added.
+        "404":
+          $ref: "#/components/responses/ItemNotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /carts/{cartId}/product/quantity:
+    put:
+      operationId: updateCartQuantity
+      summary: Change the quantity of a product in a cart
+      parameters:
+        - name: cartId
+          in: path
+          required: true
+          description: The id of the cart.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CartItemRequest"
+      responses:
+        "200":
+          description: The quantity was changed.
+        "404":
+          $ref: "#/components/responses/ItemNotFound"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /favorites:
+    post:
+      operationId: storeFavorite
+      summary: Add a product to the signed-in customer's favourites
+      security:
+        - apiAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FavoriteRequest"
+      responses:
+        "200":
+          description: The favourite that was stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FavoriteResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/DuplicateConflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+  /favorites/{favoriteId}:
+    delete:
+      operationId: deleteFavorite
+      summary: Remove a favourite
+      security:
+        - apiAuth: []
+      parameters:
+        - name: favoriteId
+          in: path
+          required: true
+          description: The id of the favourite, not of the product.
+          schema:
+            type: string
+      responses:
+        "204":
+          description: The favourite was removed.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/ItemNotFound"
+  /messages:
+    post:
+      operationId: sendMessage
+      summary: Send a contact message
+      description: A visitor who is not signed in must give an email address.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContactRequest"
+      responses:
+        "200":
+          description: Whether the message was stored.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+components:
+  securitySchemes:
+    apiAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: The token returned by POST /users/login.
+  responses:
+    Unauthorized:
+      description: The caller is not signed in, or the email or password is wrong.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message:
+                type: string
+    ItemNotFound:
+      description: Nothing has the id that was asked for.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message:
+                type: string
+    DuplicateConflict:
+      description: The request conflicts with something that exists already, such as an email address that has an account or a product that is already a favourite.
+    UnprocessableEntity:
+      description: A field is missing or breaks a rule. The body names each field with its message.
+  schemas:
+    UserRequest:
+      type: object
+      required: [first_name, last_name, email, password]
+      properties:
+        first_name:
+          type: string
+          maxLength: 40
+        last_name:
+          type: string
+          maxLength: 20
+        address:
+          $ref: "#/components/schemas/Address"
+        phone:
+          type: string
+          maxLength: 24
+        dob:
+          type: string
+          format: date
+          description: A date between 18 and 75 years before today.
+        password:
+          type: string
+          format: password
+          minLength: 8
+          description: Holds an uppercase letter, a lowercase letter, a number and a symbol.
+        email:
+          type: string
+          format: email
+          maxLength: 256
+    Address:
+      type: object
+      properties:
+        street:
+          type: string
+          maxLength: 70
+        house_number:
+          type: string
+          maxLength: 10
+        city:
+          type: string
+          maxLength: 40
+        state:
+          type: string
+          maxLength: 40
+        country:
+          type: string
+          maxLength: 40
+        postal_code:
+          type: string
+          maxLength: 10
+    UserResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        first_name:
+          type: string
+        last_name:
+          type: string
+        address:
+          $ref: "#/components/schemas/Address"
+        phone:
+          type: string
+        dob:
+          type: string
+          format: date
+        email:
+          type: string
+          format: email
+    TokenResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+        token_type:
+          type: string
+          description: Always "Bearer".
+        expires_in:
+          type: number
+          description: How long the token is good for.
+    ProductResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        price:
+          type: number
+        is_location_offer:
+          type: boolean
+        is_rental:
+          type: boolean
+        in_stock:
+          type: boolean
+        co2_rating:
+          type: string
+        is_eco_friendly:
+          type: boolean
+        brand:
+          $ref: "#/components/schemas/BrandResponse"
+        category:
+          $ref: "#/components/schemas/CategoryResponse"
+    PaginatedProducts:
+      type: object
+      properties:
+        current_page:
+          type: integer
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProductResponse"
+        from:
+          type: integer
+        last_page:
+          type: integer
+        per_page:
+          type: integer
+        to:
+          type: integer
+        total:
+          type: integer
+    BrandResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        slug:
+          type: string
+    CategoryResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        parent_id:
+          type: [string, "null"]
+        name:
+          type: string
+        slug:
+          type: string
+        sub_categories:
+          type: array
+          items:
+            $ref: "#/components/schemas/CategoryResponse"
+    CartItemRequest:
+      type: object
+      required: [product_id, quantity]
+      properties:
+        product_id:
+          type: string
+        quantity:
+          type: integer
+    FavoriteRequest:
+      type: object
+      properties:
+        product_id:
+          type: string
+    FavoriteResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        product_id:
+          type: string
+        user_id:
+          type: string
+    ContactRequest:
+      type: object
+      required: [subject, message]
+      properties:
+        name:
+          type: string
+          maxLength: 120
+          description: The sender's name.
+        email:
+          type: string
+          maxLength: 256
+          description: Required when the sender is not signed in.
+        subject:
+          type: string
+          maxLength: 120
+        message:
+          type: string
+          maxLength: 250
+    PaymentRequest:
+      type: object
+      properties:
+        payment_method:
+          type: string
+          enum: [bank-transfer, cash-on-delivery, credit-card, buy-now-pay-later, gift-card]
+        payment_details:
+          type: object
+          description: The details the chosen method asks for. Cash on delivery asks for none.
