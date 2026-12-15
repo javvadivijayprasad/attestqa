@@ -39,6 +39,12 @@ test expects may not.
 | Tests that were already there: T-N-03a (`rule-interactions.test.ts`), T-N-04a and T-N-04b (`design-citations.test.ts`) | 3 | run and pass |
 | T-N-01a | 1 | marked `todo`: it needs the run's wiring and is written with the first code change that touches a run |
 
+**15 Dec 2026, first part of the code (API documents, Word list numbers).** `PENDING.openapi`
+and `PENDING.index` are `false`: 23 cases run and pass (T-R-08a to T-R-15a, T-R-22a to T-R-22c,
+T-R-18a, T-R-20a). Six cases in those two files need a later part as well and wait for it,
+marked one by one with `needs(...)`: T-R-16a, T-R-18b, T-R-19a, T-R-21a and T-K-05a read a PDF,
+and T-R-20b asks a question. No test's expectation was changed. 124 cases are pending.
+
 Three places differ from the file names below. The additions of §3 are in their own file,
 `knowledge-index-sme.test.ts`. T-N-06a and T-N-06b are in `knowledge-pdf-lazy.test.ts`, a file
 that reads no PDF, because that is the only place the check means anything. T-S-10a and T-S-10b

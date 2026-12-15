@@ -28,6 +28,11 @@ export interface Passage {
   /** sha256 of `text`. */
   hash: string;
   text: string;
+  /**
+   * What kind of evidence it is (3.3.0). Every passage read from a document is
+   * `specified`. An index built before 3.3.0 has passages without it.
+   */
+  class?: "specified" | "observed";
 }
 
 /** A heading as it appears in a passage id. */

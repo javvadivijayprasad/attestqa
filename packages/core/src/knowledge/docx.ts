@@ -7,6 +7,15 @@
  * build calls no service and loads no parser. What is not read: text boxes,
  * headers and footers, footnotes, comments, tracked deletions' markup (their
  * text stays), and anything in a picture.
+ *
+ * A paragraph of a numbered list starts with its number ("1.", "2."), as a
+ * Markdown list does (3.3.0, R-22). Word keeps no number in the paragraph: it
+ * keeps which list the paragraph is in, on the paragraph or on its style, and
+ * counts when it shows the page. The count is made here, so that "step 4" in
+ * an answer is the fourth step of the document. Each list and each level
+ * counts from 1; letters and Roman numerals are written as numbers; a bullet
+ * list gets none. A numbered heading is left as it is, because a heading's
+ * words are part of every passage id under it.
  */
 import { inflateRawSync } from "node:zlib";
 
@@ -85,6 +94,70 @@ function headingLevel(xml: string): number {
   return outline !== undefined ? Math.min(6, Number(outline) + 1) : 0;
 }
 
+interface ListPlace {
+  /** Which list (`w:numId`); "0" is Word's way of saying none. */
+  num?: string;
+  level?: number;
+}
+
+/** The list a paragraph or a style is put in by its own `w:numPr`. */
+function listPlace(xml: string): ListPlace {
+  const pr = /<w:numPr>([\s\S]*?)<\/w:numPr>/.exec(
+    xml.replace(/<w:pPrChange[\s\S]*?<\/w:pPrChange>/g, ""),
+  )?.[1];
+  if (pr === undefined) return {};
+  const num = /<w:numId\s+w:val="(\d+)"/.exec(pr)?.[1];
+  const level = /<w:ilvl\s+w:val="(\d+)"/.exec(pr)?.[1];
+  return {
+    ...(num !== undefined ? { num } : {}),
+    ...(level !== undefined ? { level: Number(level) } : {}),
+  };
+}
+
+/** `word/styles.xml`: for each style, the list it puts its paragraphs in and the style it is based on. */
+function styleLists(file: Buffer): Map<string, ListPlace & { basedOn?: string }> {
+  const out = new Map<string, ListPlace & { basedOn?: string }>();
+  const part = zipEntry(file, "word/styles.xml");
+  if (typeof part === "string") return out;
+  for (const m of part
+    .toString("utf8")
+    .matchAll(/<w:style\s[^>]*w:styleId="([^"]+)"[^>]*>([\s\S]*?)<\/w:style>/g)) {
+    const basedOn = /<w:basedOn\s+w:val="([^"]+)"/.exec(m[2] ?? "")?.[1];
+    out.set(m[1] as string, {
+      ...listPlace(m[2] ?? ""),
+      ...(basedOn !== undefined ? { basedOn } : {}),
+    });
+  }
+  return out;
+}
+
+/** `word/numbering.xml`: for each list, how each of its levels is shown ("decimal", "bullet", …). */
+function listFormats(file: Buffer): Map<string, Map<number, string>> {
+  const out = new Map<string, Map<number, string>>();
+  const part = zipEntry(file, "word/numbering.xml");
+  if (typeof part === "string") return out;
+  const xml = part.toString("utf8");
+  const abstract = new Map<string, Map<number, string>>();
+  for (const a of xml.matchAll(
+    /<w:abstractNum\s[^>]*w:abstractNumId="(\d+)"[^>]*>([\s\S]*?)<\/w:abstractNum>/g,
+  )) {
+    const levels = new Map<number, string>();
+    for (const l of (a[2] ?? "").matchAll(
+      /<w:lvl\s[^>]*w:ilvl="(\d+)"[^>]*>([\s\S]*?)<\/w:lvl>/g,
+    )) {
+      const format = /<w:numFmt\s+w:val="([^"]+)"/.exec(l[2] ?? "")?.[1];
+      if (format !== undefined) levels.set(Number(l[1]), format);
+    }
+    abstract.set(a[1] as string, levels);
+  }
+  for (const n of xml.matchAll(/<w:num\s[^>]*w:numId="(\d+)"[^>]*>([\s\S]*?)<\/w:num>/g)) {
+    const of = /<w:abstractNumId\s+w:val="(\d+)"/.exec(n[2] ?? "")?.[1];
+    const levels = of !== undefined ? abstract.get(of) : undefined;
+    if (levels) out.set(n[1] as string, levels);
+  }
+  return out;
+}
+
 /** The document as Markdown text, or `{ problem }` when it cannot be read. */
 export function docxText(file: Buffer): { text: string } | { problem: string } {
   const part = zipEntry(file, "word/document.xml");
@@ -92,6 +165,38 @@ export function docxText(file: Buffer): { text: string } | { problem: string } {
     return { problem: `not a Word document that can be read (${part})` };
   const xml = part.toString("utf8");
   const lines: string[] = [];
+  const formats = listFormats(file);
+  const styles =
+    formats.size > 0 ? styleLists(file) : new Map<string, ListPlace & { basedOn?: string }>();
+  /** How far each numbered list has counted, level by level. */
+  const counts = new Map<string, number[]>();
+  /** "1. " for a paragraph of a numbered list, indented by its level; "" for any other. */
+  const numberOf = (xml: string): string => {
+    if (formats.size === 0) return "";
+    const pPr = /<w:pPr>[\s\S]*?<\/w:pPr>/.exec(xml)?.[0] ?? "";
+    let place = listPlace(pPr);
+    let style = /<w:pStyle\s+w:val="([^"]+)"/.exec(pPr)?.[1];
+    for (let hop = 0; hop < 10 && style !== undefined; hop++) {
+      const s = styles.get(style);
+      if (!s) break;
+      place = {
+        ...(s.num !== undefined ? { num: s.num } : {}),
+        ...(s.level !== undefined ? { level: s.level } : {}),
+        ...place,
+      };
+      style = s.basedOn;
+    }
+    if (place.num === undefined || place.num === "0") return "";
+    const level = place.level ?? 0;
+    const format = formats.get(place.num)?.get(level);
+    if (format === undefined || format === "bullet" || format === "none") return "";
+    const count = counts.get(place.num) ?? [];
+    count[level] = (count[level] ?? 0) + 1;
+    count.length = level + 1;
+    counts.set(place.num, count);
+    return `${"   ".repeat(level)}${count[level]}. `;
+  };
+  let inList = false;
   const blocks = /<w:tbl>[\s\S]*?<\/w:tbl>|<w:p(?:\s(?:[^>]*[^/>])?)?>[\s\S]*?<\/w:p>/g;
   for (const b of xml.matchAll(blocks)) {
     const block = b[0];
@@ -107,14 +212,29 @@ export function docxText(file: Buffer): { text: string } | { problem: string } {
         if (cells.some(Boolean)) lines.push(`| ${cells.join(" | ")} |`);
       }
       lines.push("");
+      inList = false;
       continue;
     }
     const text = paragraphText(block);
     if (!text) continue;
     const level = headingLevel(block);
-    if (level > 0) lines.push("", `${"#".repeat(level)} ${text.replace(/\n/g, " ")}`, "");
+    if (level > 0) {
+      lines.push("", `${"#".repeat(level)} ${text.replace(/\n/g, " ")}`, "");
+      inList = false;
+      continue;
+    }
     // A body line that begins with # is text, not a heading of the document.
-    else lines.push(text.replace(/^(\s*)#/gm, "$1\\#"), "");
+    const body = text.replace(/^(\s*)#/gm, "$1\\#");
+    const number = numberOf(block);
+    if (number === "") {
+      lines.push(body, "");
+      inList = false;
+      continue;
+    }
+    // The steps of one list are consecutive lines, so they are cut as one paragraph.
+    if (inList) lines.pop();
+    lines.push(`${number}${body.replace(/\n/g, " ")}`, "");
+    inList = true;
   }
   return {
     text:

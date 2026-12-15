@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { describe } from "vitest";
+import { describe, it } from "vitest";
 import { createHash } from "node:crypto";
 import { buildKeywordIndex } from "../../src/knowledge/bm25.js";
 import {
@@ -34,9 +34,9 @@ export const PENDING = {
   /** R-02 to R-07, R-17, N-06: reading PDF. */
   pdf: true,
   /** R-08 to R-16: reading API documents. */
-  openapi: true,
+  openapi: false,
   /** R-18 to R-22, K-05: the index as a whole, Word numbered lists. */
-  index: true,
+  index: false,
   /** S-01 to S-10: finding passages for a question. */
   retrieve: true,
   /** A-01 to A-15: answering. */
@@ -54,6 +54,10 @@ export const PENDING = {
 /** `describe`, or `describe.skip` while the part is pending. */
 export const part = (name: keyof typeof PENDING): typeof describe.skip =>
   PENDING[name] ? describe.skip : describe;
+
+/** One test that waits for another part as well as its own: `needs("pdf")("T-…", …)`. */
+export const needs = (...names: Array<keyof typeof PENDING>): typeof it.skip =>
+  names.some((n) => PENDING[n]) ? it.skip : it;
 
 // ---- passages -----------------------------------------------------------
 

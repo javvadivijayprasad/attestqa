@@ -20,6 +20,7 @@ import {
   folder,
   handIndex,
   KEY,
+  needs,
   part,
   passage,
   put,
@@ -172,7 +173,7 @@ part("index")("what is never read, and what reading never does", () => {
     expect(b.dir).toBe(join(ledgerRoot, KNOWLEDGE_DIR));
   });
 
-  it("T-R-18b: a PDF under playwright-report or node_modules is not read", async () => {
+  needs("pdf")("T-R-18b: a PDF under playwright-report or node_modules is not read", async () => {
     const b = await built({
       "rules.md": "# Rules\n\nOne rule.\n",
       "playwright-report/trace.pdf": fixture("text.pdf"),
@@ -183,7 +184,7 @@ part("index")("what is never read, and what reading never does", () => {
     expect(b.skipped).toEqual([]);
   });
 
-  it("T-R-19a: reading calls no model and makes no network request", async () => {
+  needs("pdf")("T-R-19a: reading calls no model and makes no network request", async () => {
     const refuse = (): never => {
       throw new Error("a network request was made while reading documents");
     };
@@ -203,27 +204,30 @@ part("index")("what is never read, and what reading never does", () => {
     for (const c of calls) expect(c).not.toHaveBeenCalled();
   });
 
-  it("T-R-21a: reading the same files twice gives the same passages, byte for byte", async () => {
-    const files = {
-      "rules.md": "# Rules\n\nPhone must be between 11 and 21 characters.\n",
-      "claims.pdf": fixture("text.pdf"),
-      "pricing.pdf": fixture("outline.pdf"),
-      "api.yaml":
-        "openapi: 3.0.3\ninfo:\n  title: A\n  version: '1'\npaths:\n  /a:\n    get:\n      summary: Read a\n      responses:\n        '200':\n          description: ok\n",
-    };
-    const one = await built(files);
-    // Built again over the same folder, later.
-    const again = await buildIndex({
-      workspace: one.root,
-      ledgerRoot: join(one.root, ".aqa-second"),
-      paths: ["docs"],
-      version: "3.3.0",
-      now: new Date("2027-01-01T00:00:00Z"),
-    });
-    if (!again.ok) throw new Error(again.message);
-    const at = (dir: string): Buffer => readFileSync(join(dir, PASSAGES_FILE));
-    expect(at(again.dir).equals(at(join(one.ledgerRoot, KNOWLEDGE_DIR)))).toBe(true);
-  });
+  needs("pdf")(
+    "T-R-21a: reading the same files twice gives the same passages, byte for byte",
+    async () => {
+      const files = {
+        "rules.md": "# Rules\n\nPhone must be between 11 and 21 characters.\n",
+        "claims.pdf": fixture("text.pdf"),
+        "pricing.pdf": fixture("outline.pdf"),
+        "api.yaml":
+          "openapi: 3.0.3\ninfo:\n  title: A\n  version: '1'\npaths:\n  /a:\n    get:\n      summary: Read a\n      responses:\n        '200':\n          description: ok\n",
+      };
+      const one = await built(files);
+      // Built again over the same folder, later.
+      const again = await buildIndex({
+        workspace: one.root,
+        ledgerRoot: join(one.root, ".aqa-second"),
+        paths: ["docs"],
+        version: "3.3.0",
+        now: new Date("2027-01-01T00:00:00Z"),
+      });
+      if (!again.ok) throw new Error(again.message);
+      const at = (dir: string): Buffer => readFileSync(join(dir, PASSAGES_FILE));
+      expect(at(again.dir).equals(at(join(one.ledgerRoot, KNOWLEDGE_DIR)))).toBe(true);
+    },
+  );
 });
 
 part("index")("an index an older attestqa left behind (R-20)", () => {
@@ -249,7 +253,7 @@ part("index")("an index an older attestqa left behind (R-20)", () => {
     expect(JSON.stringify(found)).toContain("between 11 and 21 characters");
   });
 
-  it("T-R-20b: a question is refused until the documents are read again", async () => {
+  needs("answer")("T-R-20b: a question is refused until the documents are read again", async () => {
     const b = old();
     const { ask } = await answerModule();
     const model = new Scripted([]);
@@ -268,39 +272,42 @@ part("index")("an index an older attestqa left behind (R-20)", () => {
 });
 
 part("index")("aqa index (K-05)", () => {
-  it("T-K-05a: prints the files read by kind and the ones left out, and exits 0", async () => {
-    const root = folder();
-    put(root, {
-      "ai-quality.config.yaml": CONFIG,
-      "docs/rules.md": "# Rules\n\nOne rule.\n",
-      "docs/claims.pdf": fixture("text.pdf"),
-      "docs/acceptance.pdf": fixture("scans.pdf"),
-      "docs/locked.pdf": fixture("password.pdf"),
-      "docs/api.yaml":
-        "openapi: 3.0.3\ninfo:\n  title: A\n  version: '1'\npaths:\n  /a:\n    get:\n      summary: Read a\n      responses:\n        '200':\n          description: ok\ncomponents:\n  schemas:\n    A:\n      type: object\n",
-    });
-    let out = "";
-    let err = "";
-    const code = await main(
-      [
-        "index",
-        "--config",
-        join(root, "ai-quality.config.yaml"),
-        "--workspace",
-        root,
-        "--ledger",
-        join(root, ".aqa"),
-      ],
-      { out: (s) => (out += s), err: (s) => (err += s) },
-    );
-    expect(err).toBe("");
-    expect(code).toBe(0);
-    expect(out).toContain("docs/rules.md");
-    expect(out).toContain("docs/claims.pdf");
-    expect(out).toMatch(/docs\/api\.yaml.*1 operation.*1 schema/);
-    expect(out).toMatch(/docs\/acceptance\.pdf.*pages 2 to 3 have no text/);
-    expect(out).toMatch(/docs\/locked\.pdf.*password/);
-    expect(out).not.toContain("which this version does not read");
-    expect(collectDocuments(root, ["docs"], join(root, ".aqa")).problems).toEqual([]);
-  });
+  needs("pdf")(
+    "T-K-05a: prints the files read by kind and the ones left out, and exits 0",
+    async () => {
+      const root = folder();
+      put(root, {
+        "ai-quality.config.yaml": CONFIG,
+        "docs/rules.md": "# Rules\n\nOne rule.\n",
+        "docs/claims.pdf": fixture("text.pdf"),
+        "docs/acceptance.pdf": fixture("scans.pdf"),
+        "docs/locked.pdf": fixture("password.pdf"),
+        "docs/api.yaml":
+          "openapi: 3.0.3\ninfo:\n  title: A\n  version: '1'\npaths:\n  /a:\n    get:\n      summary: Read a\n      responses:\n        '200':\n          description: ok\ncomponents:\n  schemas:\n    A:\n      type: object\n",
+      });
+      let out = "";
+      let err = "";
+      const code = await main(
+        [
+          "index",
+          "--config",
+          join(root, "ai-quality.config.yaml"),
+          "--workspace",
+          root,
+          "--ledger",
+          join(root, ".aqa"),
+        ],
+        { out: (s) => (out += s), err: (s) => (err += s) },
+      );
+      expect(err).toBe("");
+      expect(code).toBe(0);
+      expect(out).toContain("docs/rules.md");
+      expect(out).toContain("docs/claims.pdf");
+      expect(out).toMatch(/docs\/api\.yaml.*1 operation.*1 schema/);
+      expect(out).toMatch(/docs\/acceptance\.pdf.*pages 2 to 3 have no text/);
+      expect(out).toMatch(/docs\/locked\.pdf.*password/);
+      expect(out).not.toContain("which this version does not read");
+      expect(collectDocuments(root, ["docs"], join(root, ".aqa")).problems).toEqual([]);
+    },
+  );
 });

@@ -13,6 +13,7 @@ import { isSecretPath } from "../mcp/adapters/fs.js";
 import { isRunReport } from "../skills/story-context.js";
 import { buildKeywordIndex, type KeywordIndex } from "./bm25.js";
 import { docxText } from "./docx.js";
+import { API_EXTENSIONS, looksLikeApi, openapiDocument, type ApiRead } from "./openapi.js";
 import { CHUNKER_VERSION, passagesOf, type Passage } from "./passages.js";
 import { knowledgePathProblem } from "./paths.js";
 
@@ -37,7 +38,7 @@ export const PASSAGES_FILE = "passages.jsonl";
 export const KEYWORDS_FILE = "keywords.json";
 export const KNOWLEDGE_MANIFEST = "manifest.json";
 
-/** Markdown and plain text in 2.4.0; PDF and Word need a parser and come later. */
+/** Cut at their headings. An API document is read by `openapi.ts` (`API_EXTENSIONS`). */
 export const DOC_EXTENSIONS: readonly string[] = [".md", ".markdown", ".txt", ".docx"];
 export const MAX_DOC_BYTES = 2_000_000;
 /** A Word file carries its pictures with it; its text is still held to `MAX_DOC_BYTES`. */
@@ -76,7 +77,17 @@ export interface KnowledgeManifest {
   built: string;
   /** `agent.knowledge.paths` as configured. */
   paths: string[];
-  files: Array<{ file: string; hash: string; modified: string; passages: number }>;
+  files: Array<{
+    file: string;
+    hash: string;
+    modified: string;
+    passages: number;
+    /** How the file was read (3.3.0). A manifest written before 3.3.0 has none. */
+    kind?: "text" | "word" | "pdf" | "api";
+    /** For an API document: how many operations and named schemas it holds. */
+    operations?: number;
+    schemas?: number;
+  }>;
   passages: number;
   skipped: Array<{ file: string; why: string }>;
   /** sha256 of the two files beside this one, so a half-written index is seen. */
@@ -88,6 +99,8 @@ export interface Document {
   text: string;
   hash: string;
   modified: string;
+  /** An API document, already cut: an operation and a schema are each a passage. */
+  api?: Extract<ApiRead, { kind: "api" }>;
 }
 
 const sha256 = (s: string | Buffer): string => createHash("sha256").update(s).digest("hex");
@@ -117,6 +130,33 @@ export function collectDocuments(
       else skipped.set(file, reason);
     };
     const ext = extname(abs).toLowerCase();
+    if (API_EXTENSIONS.includes(ext)) {
+      // YAML and JSON are documents only when they are an API document. Any
+      // other one — a compose file, a package.json — is passed over without a
+      // word, as it was before 3.3.0, unless it was named outright.
+      const not = (): void => {
+        if (named) problems.push(`${file}: not an OpenAPI 3 document`);
+      };
+      if (isSecretPath(file)) return not();
+      const stat = lstatSync(abs);
+      const bytes = readFileSync(abs);
+      if (stat.size > MAX_DOC_BYTES)
+        return looksLikeApi(bytes.toString("utf8", 0, 4096))
+          ? why(`larger than ${MAX_DOC_BYTES} bytes`)
+          : not();
+      if (bytes.includes(0)) return not();
+      const read = openapiDocument(file, bytes.toString("utf8"), stat.mtime.toISOString());
+      if (read.kind === "none") return not();
+      if (read.kind === "skip") return why(read.why);
+      documents.set(file, {
+        file,
+        text: "",
+        hash: sha256(bytes),
+        modified: stat.mtime.toISOString(),
+        api: read,
+      });
+      return;
+    }
     if (!DOC_EXTENSIONS.includes(ext)) {
       // Under a folder, other kinds of file are simply not documents.
       if (named)
@@ -234,9 +274,18 @@ export function buildIndex(opts: BuildOptions): BuildResult {
   const passages: Passage[] = [];
   const files: KnowledgeManifest["files"] = [];
   for (const d of documents) {
-    const own = passagesOf(d.file, d.text, d.modified, extname(d.file).toLowerCase() !== ".txt");
-    passages.push(...own);
-    files.push({ file: d.file, hash: d.hash, modified: d.modified, passages: own.length });
+    const ext = extname(d.file).toLowerCase();
+    const own = d.api ? d.api.passages : passagesOf(d.file, d.text, d.modified, ext !== ".txt");
+    // Everything read from a document is what the project specified (R-16).
+    passages.push(...own.map((p) => ({ ...p, class: "specified" as const })));
+    files.push({
+      file: d.file,
+      hash: d.hash,
+      modified: d.modified,
+      passages: own.length,
+      kind: d.api ? "api" : ext === ".docx" ? "word" : "text",
+      ...(d.api ? { operations: d.api.operations, schemas: d.api.schemas } : {}),
+    });
   }
   if (passages.length === 0)
     return {
@@ -348,7 +397,14 @@ export function renderIndex(result: Extract<BuildResult, { ok: true }>): string 
   const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
   const out = [
     `Indexed ${plural(m.passages, "passage")} from ${plural(m.files.length, "file")} into ${result.dir}`,
-    ...m.files.map((f) => `  ${f.file}  (${plural(f.passages, "passage")})`),
+    ...m.files.map(
+      (f) =>
+        `  ${f.file}  (${plural(f.passages, "passage")}` +
+        (f.kind === "api"
+          ? `: ${plural(f.operations ?? 0, "operation")}, ${plural(f.schemas ?? 0, "schema")}`
+          : "") +
+        ")",
+    ),
   ];
   if (m.skipped.length > 0) {
     out.push(`Left out ${plural(m.skipped.length, "file")}:`);

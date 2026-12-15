@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { PASSAGE_CHARS } from "../src/knowledge/passages.js";
 import { docxOf } from "./docx-fixture.js";
-import { built, fixture, part, textOf, type Built, type SmePassage } from "./sme/planned.js";
+import { built, fixture, needs, part, textOf, type Built, type SmePassage } from "./sme/planned.js";
 
 /**
  * Reading API documents (3.3.0, R-08 to R-16).
@@ -353,7 +353,7 @@ part("openapi")("an operation and a schema are each a passage", () => {
     expect(b.files[0]?.operations).toBe(1);
   });
 
-  it("T-R-16a: every passage of every format has the class `specified`", async () => {
+  needs("pdf")("T-R-16a: every passage of every format has the class `specified`", async () => {
     const b = await built({
       "api.yaml": API("3.0.3"),
       "rules.md": "# Rules\n\nPhone must be between 11 and 21 characters.\n",
