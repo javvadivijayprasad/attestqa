@@ -23,6 +23,35 @@ The **small fixtures** are files made for one case each, kept in `packages/core/
 The **Toolshop document set** is the larger set of §11 of the specification; the end-to-end cases
 and the gold file use it.
 
+## As written on 14 Dec 2026
+
+The tests are in `packages/core/test/` on the branch `feat/3.3.0-ask-the-documents`. They were
+written before the code, so each part is marked pending in one place, `test/sme/planned.ts`
+(`PENDING`), and its tests are skipped until the mark is set to `false`. `npm test` prints the
+skipped tests: that is the list of what is owed. The same file holds the planned names of the
+code (modules, functions, fields, page elements). The names may change with the code; what a
+test expects may not.
+
+| Where | Cases | State |
+| --- | --- | --- |
+| The files named in §1 to §10 | 147 | pending |
+| `sme-unchanged.test.ts`: T-R-01a, T-S-10a, T-S-10b, T-N-05a, T-N-05b | 5 | run and pass on 3.2.0, against `test/fixtures/sme/recorded-3.2.0.json` |
+| Tests that were already there: T-N-03a (`rule-interactions.test.ts`), T-N-04a and T-N-04b (`design-citations.test.ts`) | 3 | run and pass |
+| T-N-01a | 1 | marked `todo`: it needs the run's wiring and is written with the first code change that touches a run |
+
+Three places differ from the file names below. The additions of §3 are in their own file,
+`knowledge-index-sme.test.ts`. T-N-06a and T-N-06b are in `knowledge-pdf-lazy.test.ts`, a file
+that reads no PDF, because that is the only place the check means anything. T-S-10a and T-S-10b
+are in `sme-unchanged.test.ts`, since they run today.
+
+The small fixtures are six PDF files in `packages/core/test/fixtures/sme/`, made by
+`scripts/sme-docs/build_fixtures.cjs`. Their page counts were checked from the files; their
+text was not read back, because no PDF reader is installed and none was added. The first run of
+the PDF tests against real code is the check of the fixtures as much as of the code.
+
+T-U-18b checks a contrast of 4.5 to 1 in the dark colours. No other screen has such a check
+today, so this one is new, not "the contrast the other screens are checked for".
+
 ## 1. Reading PDF — `test/knowledge-pdf.test.ts`
 
 | Case | Proves | Level | Given | Expect |
