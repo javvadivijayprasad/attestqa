@@ -56,6 +56,7 @@ import {
 import { storyPreview, type JsonFetcher } from "./story.js";
 import { startEvidence } from "./evidence.js";
 import { documentsBuild, documentsPaths, documentsSearch, documentsView } from "./documents.js";
+import { smeAsk, smeQuestion, smeQuestions, smeView, type SmeSetup } from "./sme.js";
 import { renderPage } from "./page.js";
 import {
   readValues,
@@ -106,6 +107,8 @@ export interface ServeOptions {
   spawner?: Spawner;
   /** What the set-up screen's connection tests call; the tests put a stub here. */
   fetcher?: Fetcher;
+  /** Answers a question put to the documents; the tests put a stand-in here. */
+  askModel?: SmeSetup["model"];
   /** What the story preview calls; the tests put a stub here. */
   storyFetcher?: JsonFetcher;
   token?: string;
@@ -432,6 +435,28 @@ export async function startServer(opts: ServeOptions): Promise<Serving> {
       const found = await storyPreview(ctx.workspace, cfg.scope.work_items, b, opts.storyFetcher);
       if (!found.ok) throw new HttpError(404, found.message);
       return { body: found.story };
+    }
+    if (a === "sme") {
+      const setup: SmeSetup = {
+        ctx,
+        version: opts.version,
+        now,
+        ...(opts.envFile ? { envFile: opts.envFile } : {}),
+        ...(opts.askModel ? { model: opts.askModel } : {}),
+      };
+      if (get && !b) return { body: await smeView(setup) };
+      if (get && b === "questions" && !c) return { body: { questions: smeQuestions(ctx) } };
+      if (get && b === "questions" && c && !d) {
+        const answer = smeQuestion(ctx, Number(c));
+        if (!answer) throw new HttpError(404, "no such question");
+        return { body: { answer } };
+      }
+      if (post && b === "ask" && !c) {
+        const body = (await bodyOf(req)) as Record<string, unknown> | null;
+        const r = await smeAsk(setup, body?.["question"]);
+        if (!r.ok) throw new HttpError(409, r.message);
+        return { body: r };
+      }
     }
     if (get && a === "documents" && !b) return { body: await documentsView(ctx) };
     if (post && a === "documents" && b && !c) {

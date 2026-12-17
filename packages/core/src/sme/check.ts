@@ -67,6 +67,9 @@ export function parseReply(text: string): Reply | undefined {
   return { result, sentences };
 }
 
+/** Why nothing of a "not covered" reply is kept; such a sentence is not shown at all (A-10). */
+export const NOT_ANSWERED = "the reply said the documents do not answer the question";
+
 /** Each sentence with what the checks decided, and the result that is left. */
 export function checkReply(
   reply: Reply,
@@ -80,7 +83,7 @@ export function checkReply(
       sentences: sentences.map((s) => ({
         ...s,
         kept: false,
-        why: "the reply said the documents do not answer the question",
+        why: NOT_ANSWERED,
       })),
     };
   const kept = sentences.filter((s) => s.kept);

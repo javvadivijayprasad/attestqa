@@ -62,7 +62,7 @@ src/
     retrieve.ts       the passages for a person's question
     answer.ts         aqa ask: passages, one model call, check, record
     check.ts          the reply's form; each sentence against its quotes
-    record.ts         questions.jsonl; render.ts prints it
+    record.ts         questions.jsonl; view.ts a record as it is shown, render.ts as text
   memory/
     facts.ts          the facts the run ledgers support, and what confirms each
     store.ts          aqa memory: rebuild, list, why; the facts file and its manifest
@@ -525,6 +525,7 @@ screen (3.1.0, below) writes the project's first files:
 | -------------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `<ledger>/runs/<runId>/approvals/<id>.json`  | a person answers an approval | the record as the run wrote it, plus `decision`, `by: "web:<user>"`, `at`, and `reason` on a denial; an answered file is never changed |
 | `<ledger>/knowledge/`                        | a person reads the documents | `buildIndex`, as `aqa index`; the config's `agent.knowledge.paths` is set the same way a setting is saved                            |
+| `<ledger>/sme/questions.jsonl` | a person asks the documents a question | one line added by `ask`, as `aqa ask` does; no line is changed |
 | the config file named by `--config`          | a person saves a setting     | the YAML edited as a document, so comments and other keys stay; the result must pass the config loader; refused if the file changed  |
 
 **Set up (`src/setup/web.ts`, 3.1.0).** `GET /api/setup` says what the folder has: whether it is
@@ -552,6 +553,15 @@ run is given nothing by these routes; with `--add-servers docs` it searches for 
 governed tool. Word files are read by `src/knowledge/docx.ts`: the zip's central directory and
 `node:zlib`, then the paragraphs, heading styles and table rows of `word/document.xml`, as
 Markdown text. No parser is loaded and nothing is fetched.
+
+**Domain SME (`src/serve/sme.ts`, 3.3.0).** The tab has two parts; Sources is the Requirement
+documents screen above, and `#/documents` still opens it. `GET /api/sme` says whether a question can
+be asked (`readyToAsk`), with the model's name or what is missing. `POST /api/sme/ask` is `ask`, as
+`aqa ask` runs it, and adds one line to `<ledger>/sme/questions.jsonl`; a question refused before the
+search is a 409 with the reason. `GET /api/sme/questions` lists the record, newest first, and
+`GET /api/sme/questions/<n>` gives one answer as it was, with its passages from the record and not
+from the index. The key is read from the project's `.env`, is never in a response, and a run reads
+nothing of this.
 
 **Evidence (`src/serve/evidence.ts`, 3.1.0).** `pw.run_tests`, in a run, adds Playwright's HTML
 reporter (`--reporter=json,html`) with its output folder set to

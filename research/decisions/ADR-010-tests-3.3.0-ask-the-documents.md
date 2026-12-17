@@ -87,6 +87,15 @@ passage that starts on page 2, and R-03 asks for both pages, "pages 2-3". Four c
 does not have: a dropped sentence is named apart and steps are numbered, an error with `--json`,
 an unknown option, and `--list` when nothing was asked and with `--json`.
 
+**17 Dec 2026, sixth part of the code (the Domain SME tab).** `PENDING.page` is `false`: the 27
+page cases run and pass in Chromium. What was corrected in the tests: T-U-10a wanted "page 3" for
+a passage on pages 2 to 3, as T-K-01a did; the third sentence of T-U-09a named "2024", and the
+quote of T-U-17a left out the markup the sentence held, so the value check (A-07) was right to
+drop both; the test project has a scope now, as every project `aqa serve` opens has. T-U-12a was
+right and the code was not: its question was refused as not covered because "many" is in no
+document. S-07 was narrowed for it, with a case in `sme-retrieve.test.ts`. The marking of quotes
+has cases of its own in `sme-view.test.ts`.
+
 Three places differ from the file names below. The additions of §3 are in their own file,
 `knowledge-index-sme.test.ts`. T-N-06a and T-N-06b are in `knowledge-pdf-lazy.test.ts`, a file
 that reads no PDF, because that is the only place the check means anything. T-S-10a and T-S-10b

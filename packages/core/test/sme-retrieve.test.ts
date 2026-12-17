@@ -412,6 +412,25 @@ part("retrieve")("what the listed cases do not say", () => {
     expect(got).toHaveLength(20);
   });
 
+  it("S-07: a word that only asks is no sign that the documents do not cover it", async () => {
+    const { retrieve, SCORE_FLOOR } = await retrieveModule();
+    const b = handIndex(
+      Array.from({ length: 30 }, (_, i) =>
+        passage(
+          "docs/r.md",
+          ["Rules", `Rule ${i + 1}`],
+          `Rule ${i + 1}: a policy can be cancelled within ${i + 10} days.`,
+        ),
+      ),
+    );
+    const got = taken(
+      retrieve(b.index, "Please tell me: within how many days can a policy be cancelled?"),
+    );
+    expect(got[0]?.score).toBeLessThan(SCORE_FLOOR);
+    // A word that names something else still refuses it.
+    expect(retrieve(b.index, "How many policy zeppelins?").covered).toBe(false);
+  });
+
   it("S-07: a project with a single passage can be asked", async () => {
     const { retrieve } = await retrieveModule();
     const b = handIndex([passage("docs/a.md", ["Fees"], "The fee is 25 euro.")]);

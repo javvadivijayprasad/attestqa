@@ -855,8 +855,8 @@ and it is not a server for a team.
 
 | Screen     | What it is for                                                                                                                                               |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| New run    | Type the story's number and choose **Find the story**: its title, state and acceptance criteria are read from the tracker and shown back, so a wrong number is seen before a run is spent on it. Tick the kinds of test (each with a line saying what it is), add a note for the run if you have one, and read **What will happen**: the steps of the run, with "asks you" on each one that stops for your decision under this project's settings. Then start. When requirement documents have been read (the Documents screen), a card says so, the run is allowed to search them unless you untick it, and the passages that share words with the story you found are shown. |
-| Documents  | The project's requirement documents: name the folders, read them, and try the search a run makes (below). |
+| New run    | Type the story's number and choose **Find the story**: its title, state and acceptance criteria are read from the tracker and shown back, so a wrong number is seen before a run is spent on it. Tick the kinds of test (each with a line saying what it is), add a note for the run if you have one, and read **What will happen**: the steps of the run, with "asks you" on each one that stops for your decision under this project's settings. Then start. When requirement documents have been read (the Domain SME screen), a card says so, the run is allowed to search them unless you untick it, and the passages that share words with the story you found are shown. |
+| Domain SME | Ask the project's documents a question and read the answer beside the passages it quotes (**Ask**); name the folders of documents, read them, and try the search a run makes (**Sources**, the Documents screen until 3.3.0). Both are described below. |
 | Runs       | Every run, newest first: its story, when it started, where it is ("needs you" when a decision is waiting) and its last result. |
 | Approvals  | Every decision that is waiting, across all runs, with how long it has waited and a **Decide** button; below, the last answers given. The tab shows the number waiting. |
 | A run      | Where it is, as six steps (read the story, test cases, write the tests, run the tests, report, finished) with one sentence saying what is happening now; when a run ended with something left for you (the ledger's status `blocked`), the page says **needs a person** and lists what is left in plain words under "What needs a person"; any approval waiting for you; the test results, one row per test and browser; then its stages as the terminal prints them, its counts and every ledger event (select a line to see the event itself). When the run has run the tests, **Open the Playwright report** opens Playwright's own report of the last run of the suite. |
@@ -883,8 +883,25 @@ application for its first page) and says in a line whether it worked. Saving wri
 Keys never leave this machine except to the service they belong to, when you press its test
 button or a run uses them.
 
+**Ask the documents (3.3.0).** On the **Domain SME** screen, under **Ask**, type a question and press
+Enter. It is the same as `aqa ask` (section 3.2): the passages are found on this computer, the question
+and those passages go to the project's model in one call, and each sentence is checked against its
+quote before you see it.
+
+- Each sentence is followed by the numbers of its passages. Choose a number to go to the passage:
+  its file, heading, lines or page, the day it last changed, and the quoted words marked.
+- A sentence the check dropped is struck through under "dropped by the check", with the reason. It
+  is not part of the answer.
+- **Not covered by the documents** and **The documents disagree** are results of their own.
+- Under the answer: how many sentences were verified and dropped, the passages sent, the tokens, and
+  the cost when the price of the model is known.
+- **Questions asked** keeps every question. A row opens the answer as it was given, with the passages
+  as they were then, also after the documents have changed.
+
+Without a folder, a reading or a model key, the screen says what is missing and leads to it.
+
 **Requirement documents (3.1.0).** Specifications and rules the project keeps as files. On the
-**Documents** screen:
+**Domain SME** screen, under **Sources**:
 
 1. _Where they are._ Name one or more folders (or single files), one on a line. A folder is inside
    the project and is written relative to it (`docs/requirements`); documents kept elsewhere are

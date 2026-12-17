@@ -1,5 +1,6 @@
 /**
- * The Requirement documents screen of `aqa serve`: which folders the project
+ * The Sources part of the Domain SME tab of `aqa serve` (the Documents screen
+ * until 3.3.0; the Ask part is `sme.ts`): which folders the project
  * names as its documents, the index built from them, and a search to try.
  *
  * It does what `aqa index` and `docs.search` do, with the same functions, so
@@ -19,6 +20,7 @@ import {
   isStale,
   readIndex,
   staleness,
+  type KnowledgeManifest,
 } from "../knowledge/build.js";
 import { placeOf } from "../knowledge/passages.js";
 import { knowledgePathProblem } from "../knowledge/paths.js";
@@ -38,6 +40,8 @@ export interface DocumentsView {
   /** Why the paths cannot be read as they are. */
   problems: string[];
   index?: { built: string; version: string; files: number; passages: number };
+  /** What the last reading took in, by kind of source, each with its class (U-04). */
+  kinds: Array<{ name: string; about: string; class: "specified"; holds: string }>;
   /** Why there is no index to search, in a sentence. */
   noIndex?: string;
   /** Said when the documents differ from what the index was built from. */
@@ -105,6 +109,7 @@ export async function documentsView(ctx: ServeContext): Promise<DocumentsView> {
     files: [],
     leftOut: [],
     problems: [],
+    kinds: [],
   };
   if (!existsSync(ctx.configFile)) {
     view.locked = "Set the project up first: there is no config file yet.";
@@ -141,6 +146,7 @@ export async function documentsView(ctx: ServeContext): Promise<DocumentsView> {
   }
   const m = index.manifest;
   view.index = { built: m.built, version: m.version, files: m.files.length, passages: m.passages };
+  view.kinds = kindsOf(m.files);
   const same = JSON.stringify(m.paths) === JSON.stringify(view.paths);
   if (!same)
     view.outOfDate =
@@ -177,6 +183,38 @@ export async function documentsView(ctx: ServeContext): Promise<DocumentsView> {
       );
   }
   return view;
+}
+
+/** One row for each kind of source that was read. All three are specified sources. */
+function kindsOf(files: KnowledgeManifest["files"]): DocumentsView["kinds"] {
+  const many = (n: number, one: string, more = `${one}s`): string =>
+    `${n.toLocaleString("en-US")} ${n === 1 ? one : more}`;
+  const pdf = files.filter((f) => f.kind === "pdf");
+  const api = files.filter((f) => f.kind === "api");
+  const spec = files.filter((f) => f.kind !== "pdf" && f.kind !== "api");
+  const total = (of: "operations" | "schemas"): number => api.reduce((n, f) => n + (f[of] ?? 0), 0);
+  const row = (name: string, about: string, holds: string) => ({
+    name,
+    about,
+    class: "specified" as const,
+    holds,
+  });
+  return [
+    ...(spec.length > 0
+      ? [row("Specification files", "Markdown, text, Word", many(spec.length, "file"))]
+      : []),
+    ...(pdf.length > 0 ? [row("PDF", "read from its text", many(pdf.length, "file"))] : []),
+    ...(api.length > 0
+      ? [
+          row(
+            "API documents",
+            "OpenAPI 3",
+            `${many(api.length, "file")}, ${many(total("operations"), "operation")}, ` +
+              many(total("schemas"), "schema"),
+          ),
+        ]
+      : []),
+  ];
 }
 
 export type DocumentsSaved = { ok: true; paths: string[] } | { ok: false; message: string };

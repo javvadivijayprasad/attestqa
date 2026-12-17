@@ -89,7 +89,7 @@ const MODEL_VARS = [
 ];
 
 /** What a question needs of the config: the model and the folders, and nothing of a run. */
-interface Project {
+export interface Project {
   raw: unknown;
   model: ModelConfig;
   paths: readonly string[];
@@ -97,7 +97,7 @@ interface Project {
   env: RuntimeEnv;
 }
 
-async function projectOf(opts: AskOptions): Promise<Project> {
+async function projectOf(opts: Omit<AskOptions, "question">): Promise<Project> {
   const raw = await parseConfigText(
     readFileSync(opts.configFile, "utf8"),
     extname(opts.configFile),
@@ -123,6 +123,47 @@ async function projectOf(opts: AskOptions): Promise<Project> {
   };
 }
 
+type ReadIndex = Extract<ReturnType<typeof readIndex>, { ok: true }>;
+
+export type Ready =
+  | { ok: true; model: string; project: Project; index: ReadIndex; key: string | undefined }
+  /** `missing` is what a person has to mend first. */
+  | { ok: false; missing: "config" | "folder" | "read" | "key"; message: string };
+
+/** Whether a question can be asked of this project, without asking one. */
+export async function readyToAsk(opts: Omit<AskOptions, "question">): Promise<Ready> {
+  const no = (missing: Extract<Ready, { ok: false }>["missing"], message: string): Ready => ({
+    ok: false,
+    missing,
+    message,
+  });
+  let project: Project;
+  try {
+    project = await projectOf(opts);
+  } catch (e) {
+    return no("config", scrub((e as Error).message).text);
+  }
+  const { env, paths, model } = project;
+  if (paths.length === 0)
+    return no(
+      "folder",
+      "No folder of documents is named yet (agent.knowledge.paths in the config).",
+    );
+  const index = readIndex(opts.ledgerRoot);
+  if (!index.ok) return no("read", `The documents cannot be searched: ${index.message}.`);
+  if (index.passages.some((p) => p.class === undefined))
+    return no(
+      "read",
+      `The documents were read by attestqa ${index.manifest.version}. To ask about them, ` +
+        "read the documents again (aqa index).",
+    );
+  const needs = credentialVarFor(model, false, env);
+  const key = credentialFor(model, env);
+  if (needs && !key)
+    return no("key", `This project has no model key: ${needs} is not in its .env file.`);
+  return { ok: true, model: model.name, project, index, key };
+}
+
 export async function ask(opts: AskOptions): Promise<AskOutcome> {
   const no = (message: string): AskOutcome => ({ ok: false, message });
   const started = Date.now();
@@ -134,25 +175,10 @@ export async function ask(opts: AskOptions): Promise<AskOutcome> {
       `The question is ${opts.question.length} characters long; ${QUESTION_CHARS} is the most.`,
     );
 
-  let project: Project;
-  try {
-    project = await projectOf(opts);
-  } catch (e) {
-    return no(scrub((e as Error).message).text);
-  }
-  const { env, paths, model: wanted } = project;
-  if (paths.length === 0)
-    return no("No folder of documents is named yet (agent.knowledge.paths in the config).");
-  const index = readIndex(opts.ledgerRoot);
-  if (!index.ok) return no(`The documents cannot be searched: ${index.message}.`);
-  if (index.passages.some((p) => p.class === undefined))
-    return no(
-      `The documents were read by attestqa ${index.manifest.version}. To ask about them, ` +
-        "read the documents again (aqa index).",
-    );
-  const needs = credentialVarFor(wanted, false, env);
-  const key = credentialFor(wanted, env);
-  if (needs && !key) return no(`This project has no model key: ${needs} is not in its .env file.`);
+  const ready = await readyToAsk(opts);
+  if (!ready.ok) return no(ready.message);
+  const { project, index, key } = ready;
+  const { paths, model: wanted } = project;
 
   const found = retrieve(index, question);
   const taken = found.covered ? found.taken : found.nearest;

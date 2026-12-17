@@ -18,8 +18,8 @@ export const ASK_PASSAGES = 20;
 export const SECTION_CHARS = 6000;
 /**
  * Below this the best passage shares only words that nearly every passage has.
- * No model is called then, unless every word of the question is somewhere in
- * the documents (S-07): "What is a claim?" scores near nothing in a claims
+ * No model is called then, unless every word of the question that names
+ * something is somewhere in the documents (S-07): "What is a claim?" scores near nothing in a claims
  * manual, where each passage says "claim", and the manual does answer it.
  *
  * Measured on 17 Dec 2026 over the Toolshop set (80 passages, 64 questions).
@@ -31,6 +31,20 @@ export const SECTION_CHARS = 6000;
  * single passage. The floor is under the last, so a small project can be asked.
  */
 export const SCORE_FLOOR = 0.25;
+
+/**
+ * Words that ask and name no subject. That the documents do not hold them says
+ * nothing about what they cover: "Within how many days can a policy of a group
+ * be cancelled?" was refused for "many". The search itself is not changed by
+ * this list; only the refusal reads it.
+ */
+const ASKING_WORDS: ReadonlySet<string> = new Set(
+  (
+    "about all any could describe explain get give happen happens i list long many me mean means " +
+    "much must my need often please say says should show step steps tell we whether why would " +
+    "you your"
+  ).split(" "),
+);
 
 type Index = Extract<ReadResult, { ok: true }>;
 
@@ -70,7 +84,7 @@ export function retrieve(index: Index, question: string): Retrieved {
     const known = new Set(index.keywords.postings.map(([term]) => term));
     if (
       (scores.get(hits[0] as number) ?? 0) < SCORE_FLOOR &&
-      !queryTerms(question).every((t) => known.has(t))
+      !queryTerms(question).every((t) => known.has(t) || ASKING_WORDS.has(t))
     )
       return {
         covered: false,

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as cli from "../src/cli.js";
 import {
@@ -271,6 +271,14 @@ part("cli")("aqa ask", () => {
     expect(r.stdout).toContain("No question has been asked yet");
     expect(r.status).toBe(0);
   }, 60000);
+
+  it("A-02: a config with no scope can be asked: a question needs the model and the folders", async () => {
+    const a = await asking();
+    const config = readFileSync(a.configFile, "utf8");
+    writeFileSync(a.configFile, config.replace(/^ +(?:#.*|scope:|work_items:.*)\n/gm, ""));
+    expect(readFileSync(a.configFile, "utf8")).not.toContain("scope");
+    expect((await run(a, [QUESTION], [good(a)])).code).toBe(0);
+  });
 
   it("the usage text names the command", async () => {
     let out = "";

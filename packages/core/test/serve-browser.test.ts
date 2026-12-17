@@ -86,7 +86,7 @@ describe.skipIf(!HAS_BROWSER)("the page in a browser", () => {
       for (const [screen, title] of [
         ["runs", "Runs"],
         ["new", "New run"],
-        ["documents", "Documents"],
+        ["sme", "Domain SME"],
         ["approvals", "Approvals"],
         ["coverage", "Coverage"],
         ["evaluation", "Evaluation"],
@@ -102,13 +102,7 @@ describe.skipIf(!HAS_BROWSER)("the page in a browser", () => {
             timeout: 5000,
             message: `the heading of #/${screen} at ${viewport.width}px`,
           })
-          .toBe(
-            title === "Set up"
-              ? "Set up this project"
-              : title === "Documents"
-                ? "Requirement documents"
-                : title,
-          );
+          .toBe(title === "Set up" ? "Set up this project" : title);
         await expect
           .poll(() => page.locator("nav a[aria-current=page]").textContent(), { timeout: 5000 })
           .toBe(title);

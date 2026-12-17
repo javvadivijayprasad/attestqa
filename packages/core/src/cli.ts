@@ -177,8 +177,8 @@ Usage:
 
   aqa index --config <ai-quality.config.yaml> [--workspace .] [--ledger .aqa]
       Build the search index of the project's own documents: the folders and files named
-      in agent.knowledge.paths (Markdown, plain text and Word .docx), cut into passages at their
-      headings and written to <ledger>/knowledge/. No model is called and nothing leaves
+      in agent.knowledge.paths (Markdown, plain text, Word .docx, PDF and OpenAPI 3 documents),
+      cut into passages at their headings and written to <ledger>/knowledge/. No model is called and nothing leaves
       the machine. Run it again after the documents change — the index is never rebuilt
       by itself, so what a run was told always has a record. Run reports, failure
       snapshots, credential files and node_modules are never indexed.

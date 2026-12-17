@@ -3,9 +3,9 @@
  * sentence shown as an answer passed the check; a dropped one is named apart,
  * with the reason. Nothing is added that is not in the record.
  */
-import { placeOf } from "../knowledge/passages.js";
 import type { CheckedSentence } from "./check.js";
 import type { AskedPassage, AskRecord, AskResult } from "./record.js";
+import { droppedOf, placeText } from "./view.js";
 
 const RESULT: Record<AskResult, string> = {
   answered: "answered",
@@ -16,12 +16,7 @@ const RESULT: Record<AskResult, string> = {
 
 /** `docs/policy.md › Policies › Cancelling, lines 5-7 (specified)` */
 function where(p: AskedPassage): string {
-  const { lines, page } = placeOf(p);
-  const many = (value: string, one: string): string => {
-    const [from, to] = value.split("-");
-    return to === undefined || to === from ? `${one} ${from}` : `${one}s ${value}`;
-  };
-  const place = page ? many(page, "page") : lines ? many(lines, "line") : "";
+  const place = placeText(p);
   return `${[p.file, ...p.heading].join(" › ")}${place ? `, ${place}` : ""} (${p.class})`;
 }
 
@@ -35,7 +30,7 @@ export function renderAnswer(r: AskRecord): string {
   const out: string[] = [];
   const passages = new Map(r.passages.map((p) => [p.id, p]));
   const kept = r.sentences.filter((s) => s.kept);
-  const dropped = r.result === "error" ? [] : r.sentences.filter((s) => !s.kept);
+  const dropped = droppedOf(r);
 
   if (r.result === "disagree")
     out.push("The documents disagree. Each says, and neither is named as right:", "");
@@ -47,11 +42,9 @@ export function renderAnswer(r: AskRecord): string {
     );
   let step = 0;
   for (const s of kept) out.push(...sentence(s, s.step ? `${++step}. ` : "", passages), "");
-  // A reply of "not covered" has no sentences to show (A-10); one that lost them all has.
-  const failed = dropped.filter((s) => r.result !== "not_covered" || s.citations.length > 0);
-  if (failed.length > 0) {
+  if (dropped.length > 0) {
     out.push("Dropped by the check, not part of the answer:");
-    for (const s of failed) out.push(`  - ${oneLine(s.text)}`, `    ${s.why ?? ""}`);
+    for (const s of dropped) out.push(`  - ${oneLine(s.text)}`, `    ${s.why ?? ""}`);
     out.push("");
   }
   if (r.result === "not_covered" && r.calls === 0 && r.passages.length > 0) {

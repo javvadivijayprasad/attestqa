@@ -132,7 +132,7 @@ export const CLIENT_SCRIPT = String.raw`
 
   var SCREENS = [
     ["new", "New run"],
-    ["documents", "Documents"],
+    ["sme", "Domain SME"],
     ["approvals", "Approvals"],
     ["runs", "Runs"],
     ["coverage", "Coverage"],
@@ -155,6 +155,7 @@ export const CLIENT_SCRIPT = String.raw`
       var current =
         r.name === s[0] ||
         (s[0] === "runs" && (r.name === "run" || r.name === "launch")) ||
+        (s[0] === "sme" && r.name === "documents") ||
         (s[0] === "approvals" && r.name === "waiting");
       var a = h("a", { href: "#/" + s[0], class: s[2] || null, "aria-current": current ? "page" : null, text: s[1] });
       // The number of decisions waiting, on every screen.
@@ -268,6 +269,8 @@ export const CLIENT_SCRIPT = String.raw`
     var r = route();
     var screen = {
       new: newRun,
+      sme: function () { return sme(false); },
+      // The Sources part, which was a screen of its own until 3.3.0.
       documents: documents,
       runs: runs,
       run: run,
@@ -581,23 +584,314 @@ export const CLIENT_SCRIPT = String.raw`
     });
   }
 
-  // ---- Requirement documents ----
+  // ---- Domain SME: ask the documents, and the sources they come from ----
 
-  function passageBox(p, folded) {
-    var head = h("span", null, h("b", { text: p.file }), p.heading ? "  " + p.heading : "", h("span", { class: "muted", text: "  lines " + p.lines + " · changed " + p.modified }));
-    if (folded) return h("details", { class: "case passage" }, h("summary", null, head), h("pre", { class: "prose", text: p.text }));
-    return h("div", { class: "case passage" }, h("p", null, head), h("pre", { class: "prose", text: p.text }));
+  function cls(name) {
+    return h("span", { class: "cls " + name, text: name });
   }
-  function documents() {
-    main.appendChild(h("h1", { text: "Requirement documents" }));
+  var RESULTS = {
+    answered: ["Answered", "done"],
+    not_covered: ["Not covered by the documents", "missing"],
+    disagree: ["The documents disagree", "waiting"],
+    error: ["Error", "error"]
+  };
+  function resultMark(result, text) {
+    var r = RESULTS[result] || [result, ""];
+    return h("span", { class: "status " + r[1], text: text || r[0] });
+  }
+  function dollars(n) {
+    return "$" + Number(n).toFixed(4);
+  }
+  /** Where a passage is from: file, heading path, lines or page, the day it changed. */
+  function whereOf(p) {
+    return h("p", { class: "where" }, h("b", { text: p.file }), (p.heading ? " › " + p.heading : "") + (p.place ? " · " + p.place : "") + " · changed " + p.modified);
+  }
+  function textOfPassage(p) {
+    var out = h("div", { class: "txt" });
+    for (var i = 0; i < p.parts.length; i++) add(out, p.parts[i].mark ? h("mark", { text: p.parts[i].text }) : p.parts[i].text);
+    return out;
+  }
+  function smePassage(p, n) {
+    return h("div", { class: "case passage", "data-n": n || null }, h("div", { class: "passage-head" }, n ? h("b", { class: "n", text: n }) : null, whereOf(p), cls(p.class)), textOfPassage(p));
+  }
+
+  /** Scrolls to el, clear of the header, which is taller on a narrow screen. */
+  function bring(el, block) {
+    el.style.scrollMarginTop = document.querySelector("header").offsetHeight + 12 + "px";
+    el.scrollIntoView({ block: block, behavior: "smooth" });
+  }
+
+  /** One answer: its sentences on one side, the passages they rest on beside them. */
+  function answerCard(a) {
+    var card = h("div", { class: "card answer" });
+    var said = h("div");
+    var rests = h("div");
+    var i;
+    function citeButton(n) {
+      var b = h("button", { type: "button", class: "cite", "aria-pressed": "false", title: "Show the passage", "aria-label": "Passage " + n, text: n });
+      b.addEventListener("click", function () {
+        var on = card.querySelectorAll(".passage.on");
+        for (var j = 0; j < on.length; j++) on[j].classList.remove("on");
+        var all = card.querySelectorAll(".cite");
+        for (j = 0; j < all.length; j++) all[j].setAttribute("aria-pressed", all[j].textContent === String(n) ? "true" : "false");
+        var p = card.querySelector('.passage[data-n="' + n + '"]');
+        if (!p) return;
+        p.classList.add("on");
+        var fits = p.getBoundingClientRect().height < window.innerHeight - 140;
+        bring(p, fits ? "nearest" : "start");
+      });
+      return b;
+    }
+    function cites(s) {
+      return s.cites.map(citeButton);
+    }
+
+    add(card, [
+      h("p", { class: "label", text: "Question " + a.n + " · " + when(a.at) }),
+      h("h2", { text: a.question }),
+      h("p", { class: "verdict", "data-result": a.result }, resultMark(a.result))
+    ]);
+    if (a.result === "not_covered")
+      add(said, [
+        h("p", { text: a.nearest.length > 0 ? "No passage that was read states this. The nearest passages are shown, and none of them answers it." : "No passage that was read states this." }),
+        h("p", { class: "muted", text: "Add the document that says it and read the sources again, or ask the person who owns the requirement." })
+      ]);
+
+    // Steps next to each other are one numbered list; after a sentence between them it goes on counting.
+    var list = null;
+    var step = 0;
+    for (i = 0; i < a.sentences.length; i++) {
+      var s = a.sentences[i];
+      if (s.step) {
+        if (!list) {
+          list = h("ol", { class: "sme-steps", start: step + 1 });
+          said.appendChild(list);
+        }
+        step++;
+        list.appendChild(h("li", { class: "sme-sentence" }, s.text, cites(s)));
+      } else {
+        list = null;
+        said.appendChild(h("p", { class: "sme-sentence" }, s.text, cites(s)));
+      }
+    }
+    if (a.result === "disagree")
+      said.appendChild(h("p", { class: "warn", text: "The tool does not choose between them. In a run the story's value is used." }));
+    if (a.outOfDate)
+      said.appendChild(h("p", { class: "warn" }, a.outOfDate + " ", h("a", { href: "#/documents", text: "Read them again" })));
+    if (a.dropped.length > 0) {
+      var dropped = h("details", { class: "dropped" }, h("summary", { text: many(a.dropped.length, "sentence") + (a.dropped.length === 1 ? " was" : " were") + " dropped by the check" }));
+      for (i = 0; i < a.dropped.length; i++)
+        add(dropped, [h("p", null, h("s", { text: a.dropped[i].text })), h("p", { class: "muted", text: "Not part of the answer: " + a.dropped[i].why + "." })]);
+      said.appendChild(dropped);
+    }
+    said.appendChild(
+      h("p", {
+        class: "checks",
+        text:
+          a.model === null
+            ? "No model was called, so it cost nothing."
+            : count(a.sentences.length) + " verified, " + count(a.dropped.length) + " dropped · " + many(a.sent, "passage") + " sent to " + a.model + " · " + count(a.tokens.in) + " tokens in, " + count(a.tokens.out) + " out" + (a.costUsd === undefined ? "" : " · " + dollars(a.costUsd))
+      })
+    );
+
+    if (a.cited.length > 0) rests.appendChild(h("p", { class: "label", text: "The passages the answer rests on" }));
+    for (i = 0; i < a.cited.length; i++) rests.appendChild(smePassage(a.cited[i], i + 1));
+    if (a.nearest.length > 0) rests.appendChild(h("p", { class: "label", text: "The nearest passages" }));
+    for (i = 0; i < a.nearest.length; i++) rests.appendChild(smePassage(a.nearest[i]));
+    if (a.unquoted.length > 0) {
+      var more = a.cited.length > 0 ? " more passage" : " passage";
+      var ul = h("ul");
+      for (i = 0; i < a.unquoted.length; i++) ul.appendChild(h("li", null, whereOf(a.unquoted[i]), textOfPassage(a.unquoted[i])));
+      rests.appendChild(
+        h("details", { class: "unquoted" }, h("summary", { text: count(a.unquoted.length) + more + (a.unquoted.length === 1 ? " was" : "s were") + " sent and not quoted" }), ul)
+      );
+    }
+    card.appendChild(rests.firstChild ? h("div", { class: "two" }, said, rests) : said);
+    return card;
+  }
+
+  function sme(sourcesFirst) {
+    var g = generation;
+    main.appendChild(h("h1", { text: "Domain SME" }));
     main.appendChild(
       h("p", {
         class: "sub",
-        text: "Specifications and rules the project keeps as files. They are read on this computer and cut into passages; a run can then search them when a story names a rule without its value. Reading them calls no model and sends nothing anywhere."
+        text: "What this project's documents say about the application under test. It answers only from passages it can quote, and says so when the documents do not cover something."
+      })
+    );
+    var askTab = h("button", { type: "button", role: "tab", id: "tab-ask", "aria-controls": "sme-ask", text: "Ask" });
+    var sourcesTab = h("button", { type: "button", role: "tab", id: "tab-sources", "aria-controls": "sme-sources", text: "Sources" });
+    var tabs = h("div", { class: "tabs", role: "tablist", "aria-label": "Domain SME" }, askTab, sourcesTab);
+    var askPanel = h("section", { id: "sme-ask", role: "tabpanel", "aria-labelledby": "tab-ask", hidden: true });
+    var sourcesPanel = h("section", { id: "sme-sources", role: "tabpanel", "aria-labelledby": "tab-sources", hidden: true });
+    add(main, [tabs, askPanel, sourcesPanel]);
+
+    function choose(sources) {
+      askTab.setAttribute("aria-selected", sources ? "false" : "true");
+      sourcesTab.setAttribute("aria-selected", sources ? "true" : "false");
+      askTab.tabIndex = sources ? -1 : 0;
+      sourcesTab.tabIndex = sources ? 0 : -1;
+      askPanel.hidden = sources;
+      sourcesPanel.hidden = !sources;
+    }
+    /** A tab chosen by hand is in the address, so a reload and a link come back to it. */
+    function pick(sources) {
+      choose(sources);
+      history.replaceState(null, "", sources ? "#/documents" : "#/sme");
+    }
+    askTab.addEventListener("click", function () { pick(false); });
+    sourcesTab.addEventListener("click", function () { pick(true); });
+    tabs.addEventListener("keydown", function (ev) {
+      if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+      var sources = askTab.getAttribute("aria-selected") === "true";
+      pick(sources);
+      (sources ? sourcesTab : askTab).focus();
+    });
+
+    // -- Ask --
+    var form = h("div");
+    var problem = h("div");
+    var shown = h("div");
+    var asked = h("div");
+    add(askPanel, [form, problem, shown, asked]);
+
+    function trouble(text) {
+      clear(problem);
+      if (text) problem.appendChild(h("div", { id: "sme-problem", class: "msg bad", role: "alert", text: text }));
+    }
+    function showAnswer(a) {
+      clear(shown);
+      trouble(a.result === "error" ? "Question " + a.n + ": " + (a.error || "it could not be answered") : "");
+      if (a.result !== "error") shown.appendChild(answerCard(a));
+    }
+    function drawForm(v) {
+      clear(form);
+      if (v.missing) {
+        form.appendChild(
+          h("div", { class: "card", id: "sme-missing" }, h("h2", { text: "Ask a question" }), h("p", null, v.missing.text + " ", v.missing.at === "setup" ? h("a", { href: "#/setup", text: "Set up" }) : h("a", { href: "#/documents", text: "Go to Sources" })))
+        );
+        return;
+      }
+      var question = h("input", { type: "text", id: "question", autocomplete: "off", "aria-label": "Your question", placeholder: "Give me the steps to create a new user" });
+      var send = h("button", { type: "button", class: "primary", id: "ask", text: "Ask" });
+      var working = h("p", { id: "sme-working", class: "muted", role: "status", hidden: true, text: "Working: the passages are being found and put to the model…" });
+      var first = v.asked === 0
+        ? h("p", { id: "sme-first", class: "muted", text: "A question is sent to this project's model, " + v.model + ", with the passages found for it. The passages are found on this computer first; when none fits, no model is called. Each question costs what that one call costs, and is kept in this project's record." })
+        : null;
+      function go() {
+        if (send.disabled) return;
+        var text = question.value.trim();
+        if (text === "") return trouble("Write a question first.");
+        if (text.length > 500) return trouble("The question is " + text.length + " characters long; 500 is the most.");
+        trouble("");
+        clear(shown);
+        send.disabled = true;
+        working.hidden = false;
+        api("POST", "sme/ask", { question: text })
+          .then(
+            function (r) {
+              if (g !== generation) return;
+              if (first && first.parentNode) first.parentNode.removeChild(first);
+              showAnswer(r.answer);
+            },
+            function (e) {
+              if (g === generation) trouble(e.message);
+            }
+          )
+          .then(function () {
+            if (g !== generation) return null;
+            send.disabled = false;
+            working.hidden = true;
+            return drawAsked();
+          })
+          .catch(function (e) {
+            if (g === generation) trouble(e.message);
+          });
+      }
+      send.addEventListener("click", go);
+      question.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter") go();
+      });
+      form.appendChild(h("div", { class: "card" }, h("h2", { text: "Ask a question" }), h("div", { class: "row" }, question, send), first, working));
+    }
+    function openQuestion(n) {
+      return api("GET", "sme/questions/" + n).then(
+        function (r) {
+          if (g !== generation) return;
+          showAnswer(r.answer);
+          bring(shown.firstChild || problem, "start");
+        },
+        function (e) {
+          if (g === generation) trouble(e.message);
+        }
+      );
+    }
+    function askedRow(q) {
+      var open = h("button", { type: "button", class: "link", text: q.question });
+      // The button is for the keyboard; a click on it reaches the row.
+      var row = h(
+        "tr",
+        null,
+        h("td", { text: when(q.at) }),
+        h("td", null, open),
+        h("td", null, resultMark(q.result, { answered: "answered", not_covered: "not covered", disagree: "documents disagree", error: "error" }[q.result])),
+        h("td", { text: many(q.sentences, "sentence") + (q.dropped > 0 ? ", " + q.dropped + " dropped" : "") }),
+        h("td", { text: q.costUsd === undefined ? "" : dollars(q.costUsd) })
+      );
+      row.addEventListener("click", function () { openQuestion(q.n); });
+      return row;
+    }
+    function drawAsked() {
+      return api("GET", "sme/questions").then(function (r) {
+        if (g !== generation) return;
+        clear(asked);
+        if (r.questions.length === 0) return;
+        var body = h("tbody");
+        for (var i = 0; i < r.questions.length; i++) body.appendChild(askedRow(r.questions[i]));
+        add(asked, [
+          h("h2", { text: "Questions asked" }),
+          h(
+            "div",
+            { class: "card scroll" },
+            h("table", { id: "sme-asked" }, h("thead", null, h("tr", null, h("th", { text: "When" }), h("th", { text: "Question" }), h("th", { text: "Result" }), h("th", { text: "Sentences" }), h("th", { text: "Cost" }))), body)
+          ),
+          h("p", { class: "muted", text: "A row opens the answer as it was given, with the passages as they were then. An answer is never used as a source for a later one." })
+        ]);
+      });
+    }
+    function loadForm() {
+      return api("GET", "sme").then(function (v) {
+        if (g === generation) drawForm(v);
+        return v;
+      });
+    }
+
+    var ready = loadForm().then(function (v) {
+      if (g === generation) choose(sourcesFirst || !v.read);
+    });
+    return Promise.all([ready, drawAsked(), sourcesPart(sourcesPanel, loadForm)]);
+  }
+  function documents() {
+    return sme(true);
+  }
+
+  // ---- Sources: the folders, what was read, and the search by words ----
+
+  function passageBox(p, folded) {
+    var head = h("span", null, h("b", { text: p.file }), p.heading ? "  " + p.heading : "", h("span", { class: "muted", text: (p.page ? "  page " + p.page : "  lines " + p.lines) + " · changed " + p.modified }));
+    if (folded) return h("details", { class: "case passage" }, h("summary", null, head), h("pre", { class: "prose", text: p.text }));
+    return h("div", { class: "case passage" }, h("p", null, head), h("pre", { class: "prose", text: p.text }));
+  }
+  /** Draws the part into panel; changed is called when the documents were read again. */
+  function sourcesPart(panel, changed) {
+    panel.appendChild(
+      h("p", {
+        class: "muted",
+        text: "Specifications and rules the project keeps as files. They are read on this computer and cut into passages. Reading them calls no model and sends nothing anywhere. A run can search them when a story names a rule without its value."
       })
     );
     var box = h("div", { id: "documents" });
-    main.appendChild(box);
+    panel.appendChild(box);
     var said = "";
     function draw() {
       return api("GET", "documents").then(function (d) {
@@ -640,7 +934,10 @@ export const CLIENT_SCRIPT = String.raw`
                 said = "Read " + many(b.files, "file") + " into " + many(b.passages, "passage") + (b.leftOut ? ", " + count(b.leftOut) + " left out (listed below)" : "") + ".";
               });
             })
-            .then(draw, function (e) {
+            .then(function () {
+              return Promise.all([draw(), changed()]);
+            })
+            .then(null, function (e) {
               read.disabled = false;
               out.appendChild(message(e.message, "bad"));
             });
@@ -672,10 +969,19 @@ export const CLIENT_SCRIPT = String.raw`
         else card.appendChild(h("p", { id: "doc-index", class: "muted", text: d.noIndex || "The documents have not been read yet." }));
         if (d.outOfDate) card.appendChild(h("p", { class: "warn", role: "note", text: d.outOfDate }));
         for (var q = 0; q < d.problems.length; q++) card.appendChild(message(d.problems[q], "bad"));
+        if (d.kinds.length > 0) {
+          var kinds = h("tbody");
+          for (var k = 0; k < d.kinds.length; k++)
+            kinds.appendChild(h("tr", null, h("td", null, h("b", { text: d.kinds[k].name }), h("br"), h("span", { class: "muted", text: d.kinds[k].about })), h("td", null, cls(d.kinds[k].class)), h("td", { text: d.kinds[k].holds })));
+          add(card, [
+            h("div", { class: "scroll" }, h("table", { id: "sme-kinds" }, h("thead", null, h("tr", null, h("th", { text: "Source" }), h("th", { text: "Class" }), h("th", { text: "Read" }))), kinds)),
+            h("p", { class: "muted", text: "A specified source says what the application should do." })
+          ]);
+        }
         if (d.files.length > 0) {
           var t = h("table", { id: "doc-files" }, h("tr", null, h("th", { text: "File" }), h("th", { text: "Text" }), h("th", { text: "Last changed" })));
           for (var f = 0; f < d.files.length; f++)
-            t.appendChild(h("tr", null, h("td", { text: d.files[f].file }), h("td", { text: count(d.files[f].characters) + " characters" }), h("td", { text: when(d.files[f].modified) })));
+            t.appendChild(h("tr", null, h("td", { text: d.files[f].file }), h("td", { text: d.files[f].characters === 0 && /[.]pdf$/i.test(d.files[f].file) ? "known once it is read" : count(d.files[f].characters) + " characters" }), h("td", { text: when(d.files[f].modified) })));
           card.appendChild(h("div", { class: "scroll" }, t));
         }
         if (d.leftOut.length > 0) {

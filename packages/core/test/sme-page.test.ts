@@ -294,7 +294,7 @@ describe.skipIf(PENDING.page || !HAS_BROWSER)("the Domain SME tab", () => {
           citations: [{ passage: id, quote: "After that the customer pays a fee." }],
         },
         {
-          text: "The 2024 text gave less time.",
+          text: "The old text gave less time.",
           citations: [
             {
               passage: a.id("Cancelling", "policy-2024.md"),
@@ -369,7 +369,8 @@ describe.skipIf(PENDING.page || !HAS_BROWSER)("the Domain SME tab", () => {
     const second = o.page.locator(`${S.passage}[data-n="2"]`);
     const pdf = (await second.locator(S.where).textContent()) ?? "";
     expect(pdf).toContain("docs/claims.pdf");
-    expect(pdf).toMatch(/page 3/);
+    // It starts on page 2, and the sentence is on page 3 (R-03).
+    expect(pdf).toContain("pages 2-3");
     expect(pdf).not.toMatch(/lines?/);
     expect(await second.locator("mark").textContent()).toBe(
       "A claim that is accepted is paid within 30 days.",
@@ -395,6 +396,23 @@ describe.skipIf(PENDING.page || !HAS_BROWSER)("the Domain SME tab", () => {
     expect(
       await o.page.evaluate(`getComputedStyle(document.querySelector(${sel})).outlineStyle`),
     ).not.toBe("none");
+  }, 60000);
+
+  it("U-11, U-16: on a narrow screen neither a passage nor an opened answer ends under the header", async () => {
+    const a = await asking(DOCS);
+    const o = await open(a, [answer(a)], "#/sme", { width: 360, height: 700 });
+    await send(o);
+    const clear = (sel: string): Promise<unknown> =>
+      o.page.evaluate(
+        `(() => { const r = document.querySelector(${JSON.stringify(
+          sel,
+        )}).getBoundingClientRect(); return r.top >= document.querySelector("header").getBoundingClientRect().bottom && r.top < window.innerHeight; })()`,
+      );
+    await o.page.evaluate("window.scrollTo(0, document.body.scrollHeight)");
+    await o.page.locator(S.asked).first().click();
+    await expect.poll(() => clear(S.answer)).toBe(true);
+    await o.page.locator(S.cite).first().click();
+    await expect.poll(() => clear(`${S.passage}[data-n="1"]`)).toBe(true);
   }, 60000);
 
   it("T-U-12a: the passages that were sent and not quoted are listed, folded", async () => {
@@ -631,7 +649,10 @@ describe.skipIf(PENDING.page || !HAS_BROWSER)("the Domain SME tab", () => {
       answer(a, {
         text: `A policy ${evil} can be cancelled within 30 days.`,
         citations: [
-          { passage: a.id("Cancelling"), quote: "can be cancelled within 30 days of its start" },
+          {
+            passage: a.id("Cancelling"),
+            quote: `A policy ${evil} can be cancelled within 30 days`,
+          },
         ],
       }),
     ]);

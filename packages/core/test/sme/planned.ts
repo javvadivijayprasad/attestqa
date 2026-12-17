@@ -46,7 +46,7 @@ export const PENDING = {
   /** K-01 to K-04: `aqa ask`. */
   cli: false,
   /** U-01 to U-18: the tab. */
-  page: true,
+  page: false,
   /** E-01 to E-04: measuring. */
   measure: true,
 } as const;
@@ -412,6 +412,9 @@ export const KEY = "sk-test-only-not-a-key-0001";
 
 export const CONFIG = [
   "agent:",
+  // Every project that `aqa serve` opens has a scope; a question does not need one.
+  "  scope:",
+  '    work_items: ["1-99"]',
   "  model:",
   "    provider: openai",
   `    name: ${MODEL}`,

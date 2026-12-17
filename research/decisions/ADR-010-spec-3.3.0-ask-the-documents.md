@@ -1,6 +1,6 @@
 # Functional specification — 3.3.0, Domain SME part 1: ask the documents
 
-Date: 2026-12-13 · Status: approved by the maintainer on 13 Dec 2026, with the six decisions of §12 as written; changed on 14 Dec 2026 with his approval (R-01, R-08, R-10, R-22, N-02, N-04; §12 items 7 and 8), and made exact in R-14 and E-01 when the gold file was written; R-01 made consistent with R-07 on 15 Dec 2026 (a long Word table); S-07 narrowed on 17 Dec 2026 (a question whose every word is in the documents is always asked) · Follows ADR-010
+Date: 2026-12-13 · Status: approved by the maintainer on 13 Dec 2026, with the six decisions of §12 as written; changed on 14 Dec 2026 with his approval (R-01, R-08, R-10, R-22, N-02, N-04; §12 items 7 and 8), and made exact in R-14 and E-01 when the gold file was written; R-01 made consistent with R-07 on 15 Dec 2026 (a long Word table); S-07 narrowed on 17 Dec 2026 (a question whose every word is in the documents is always asked; words that only ask, such as "many" in "how many", do not count) · Follows ADR-010
 
 This says what 3.3.0 does, as numbered requirements. Each one can be tested, and every test case
 written for 3.3.0 names the requirement it proves. The tests are written before the code. Where
@@ -72,7 +72,7 @@ A run changes in one way only: `docs.search` can return a passage from a PDF or 
 | S-04 | When a matched passage is inside a section of at most 6,000 characters that holds a numbered list, the whole section is taken. |
 | S-05 | A question that holds a method and a path (`POST /policies`) or an `operationId` takes that operation's passage first, whatever the ranking says. |
 | S-06 | When no word of the question is in any passage, the result is "not covered" and no model is called. |
-| S-07 | When no passage scores above the floor and a word of the question is in no passage, the result is "not covered" and no model is called. The floor is one number, fixed in the code from the gold file's measurement (§10), not a setting. |
+| S-07 | When no passage scores above the floor and a word of the question that names something is in no passage ("many", "give", "tell" and the like name nothing), the result is "not covered" and no model is called. The floor is one number, fixed in the code from the gold file's measurement (§10), not a setting. |
 | S-08 | The passages taken, in order, with their scores, are part of the record (§7), also when the result is "not covered". |
 | S-09 | When the files have changed since they were read, the question is still answered from what was read, and the answer says the documents have changed since. |
 | S-10 | `docs.search` inside a run is as in 3.2.0: five passages at most, each at most 1,200 characters, and none of S-03 to S-05. |
