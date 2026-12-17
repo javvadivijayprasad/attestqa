@@ -194,7 +194,7 @@ describe.skipIf(!HAS_BROWSER)("in a browser", () => {
   afterAll(async () => {
     await serving?.close();
     await browser?.close();
-  });
+  }, 60000);
 
   it("a person writes a scenario, is told what is wrong with it, corrects it, and approves", async () => {
     const { answer } = waiting(ctx, "ap-own");

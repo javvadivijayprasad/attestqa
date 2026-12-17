@@ -88,14 +88,14 @@ part("record")("one line for each question", () => {
     expect(line?.n).toBe(1);
     expect(Number.isNaN(Date.parse(line?.at ?? ""))).toBe(false);
     expect(line?.question).toBe(QUESTION);
-    expect(line?.passages[0]).toMatchObject({
-      id: a.id("Cancelling", "policy.md"),
+    const policy = line?.passages.find((p) => p.id === a.id("Cancelling", "policy.md"));
+    expect(policy).toMatchObject({
       file: "docs/policy.md",
       heading: ["Motorline policies", "Cancelling"],
       class: "specified",
     });
-    expect(line?.passages[0]?.text).toContain("cancelled within 30 days");
-    expect(line?.passages[0]?.score).toBeGreaterThan(0);
+    expect(policy?.text).toContain("cancelled within 30 days");
+    expect(policy?.score).toBeGreaterThan(0);
     expect(line?.model).toBe(MODEL);
     expect(line?.replies).toEqual([good(a)]);
     expect(line?.sentences.map((s) => s.kept)).toEqual([true, false]);

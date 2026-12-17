@@ -126,6 +126,22 @@ part("answer")("what is sent (A-03)", () => {
   });
 });
 
+part("answer")("a quote is checked against what was sent (A-03, A-06)", () => {
+  it("a quote holding [EMAIL] is in the passage the model was given", async () => {
+    const a = await asking();
+    const { record } = await asked(a, "Where do questions about a policy go?", [
+      answered(
+        one("Questions go to the desk.", {
+          passage: a.id("Contact", "policy.md"),
+          quote: "Questions go to [EMAIL] at any time of the day.",
+        }),
+      ),
+    ]);
+    expect(record.result).toBe("answered");
+    expect(kept(record)).toHaveLength(1);
+  });
+});
+
 part("answer")("the form of a reply (A-04, A-05)", () => {
   it("T-A-04a: three sentences with citations are shown, in order", async () => {
     const a = await asking();

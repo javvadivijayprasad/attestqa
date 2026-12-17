@@ -72,7 +72,7 @@ describe.skipIf(PENDING.page || !HAS_BROWSER)("the Domain SME tab", () => {
   afterAll(async () => {
     for (const s of servers) await s.close();
     await browser?.close();
-  });
+  }, 60000);
 
   /** A server over this project, and a page on it. `replies` are what the model will say, in order. */
   const open = async (

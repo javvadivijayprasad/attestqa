@@ -1,5 +1,12 @@
 import { scrub } from "../governance/scrub.js";
-import type { HistoryItem, ModelClient, ModelDecision, ModelInput, ModelUsage } from "./model.js";
+import type {
+  HistoryItem,
+  ModelClient,
+  ModelDecision,
+  ModelInput,
+  ModelUsage,
+  TextRequest,
+} from "./model.js";
 import type { ToolDescriptor } from "./tools.js";
 
 /**
@@ -293,6 +300,18 @@ export class AnthropicModel implements ModelClient {
     const decision: ModelDecision = { calls, usage: usageOf(res) };
     if (note) decision.note = note;
     return decision;
+  }
+
+  async complete(request: TextRequest): Promise<{ text: string; usage: ModelUsage }> {
+    const res = await (
+      await this.messages()
+    ).create({
+      model: this.model,
+      max_tokens: this.maxTokens,
+      system: [{ type: "text", text: scrub(request.system).text }],
+      messages: [{ role: "user", content: scrub(request.user).text }],
+    });
+    return { text: textOf(res), usage: usageOf(res) };
   }
 }
 

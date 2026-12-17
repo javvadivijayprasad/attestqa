@@ -4,6 +4,12 @@
  * and the ledger: it adds no decision and changes no record. The exact call
  * stays on the page beside it, for whoever audits.
  */
+import {
+  KEY_REFUSED,
+  MODEL_UNKNOWN,
+  providerFailure,
+  QUOTA_REACHED,
+} from "../runtime/provider-failure.js";
 import type { AnyRunEvent } from "../types.js";
 import {
   isFullRun,
@@ -524,59 +530,29 @@ export function nextStepsOf(events: AnyRunEvent[], status: string): string[] {
   const again = "Start the run again for the same story.";
 
   if (status === "error") {
-    if (
-      /\b401\b|\b403\b|invalid_api_key|incorrect api key|expired|unauthori[sz]ed|authentication/i.test(
-        summary,
-      )
-    )
-      return [
-        "The model provider refused the key. Put a working key in the project's .env file " +
-          "(never in the config file).",
-        'On the Set up screen press "Test the key" until it passes.',
-        again,
-      ];
-    if (
-      /model_not_found|model.{0,40}(not found|does not exist|not exist)|unknown model/i.test(
-        summary,
-      )
-    )
-      return [
-        "The model name is not one this key can use. On the Set up screen change the model " +
-          'name, press "Test the key", then Save.',
-        again,
-      ];
-    if (/\b429\b|quota|rate.?limit|billing/i.test(summary))
-      return [
-        "The model provider turned the request away for quota or rate. Check the account's " +
-          "billing and limits, and wait a few minutes.",
-        again,
-      ];
-    // 20261210T154102Z-87040179 (SCRUM-46): "openai gpt-5.5: Your request was
-    // flagged by our safety system." after the design was approved; the same
-    // story ran through when it was started again four minutes later.
-    if (
-      /flagged by (our|the) safety system|content[ _](management )?policy|content[ _]filter|safety (system|filter)/i.test(
-        summary,
-      )
-    )
-      return [
-        "The model provider declined one request of this run. That is the provider's own " +
-          "check on what it was sent, not a rule of attestqa, and the files the run wrote stay " +
-          "in the project.",
-        `${again} It goes on from those files, and a second run usually passes.`,
-        "If it ends the same way again, try another model on the Set up screen, and report the " +
-          "sentence above to the provider.",
-      ];
-    if (
-      /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ECONNRESET|fetch failed|could not be reached|network/i.test(
-        summary,
-      )
-    )
-      return [
-        "Something the run needs could not be reached. Check the connection, and on the Set up " +
-          "screen the addresses of the application, the tracker and the model.",
-        again,
-      ];
+    switch (providerFailure(summary)) {
+      case "key":
+        return [KEY_REFUSED, 'On the Set up screen press "Test the key" until it passes.', again];
+      case "model":
+        return [MODEL_UNKNOWN, again];
+      case "quota":
+        return [QUOTA_REACHED, again];
+      case "declined":
+        return [
+          "The model provider declined one request of this run. That is the provider's own " +
+            "check on what it was sent, not a rule of attestqa, and the files the run wrote stay " +
+            "in the project.",
+          `${again} It goes on from those files, and a second run usually passes.`,
+          "If it ends the same way again, try another model on the Set up screen, and report the " +
+            "sentence above to the provider.",
+        ];
+      case "network":
+        return [
+          "Something the run needs could not be reached. Check the connection, and on the Set up " +
+            "screen the addresses of the application, the tracker and the model.",
+          again,
+        ];
+    }
     return [`${again} If it ends the same way, the sentence above is what to report.`];
   }
 

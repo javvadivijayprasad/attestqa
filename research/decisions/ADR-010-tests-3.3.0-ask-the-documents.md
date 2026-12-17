@@ -70,6 +70,17 @@ customer in", and words are matched as written. No question is refused before th
 the 14 the documents do not answer score higher than the lowest one they do. A question is given
 6,640 characters on average, 14,156 at most.
 
+**17 Dec 2026, fourth part of the code (answering and the record of questions).**
+`PENDING.answer` and `PENDING.record` are `false`: 52 cases run and pass against the scripted
+model, the 39 of `sme-answer.test.ts`, the 7 of `sme-record.test.ts`, and the 6 that waited for
+answering (T-R-20b, T-S-06a, T-S-07b, T-S-08a, T-S-08b, T-S-09a). 39 cases are pending. No model
+was called. Three cases were corrected: T-L-02a, T-S-08a and T-S-09a took the first passage to be
+the one of the current policy, and the shorter passage of the 2024 policy ranks above it. They
+now find the passage by its id; what they expect of it is unchanged. T-S-08a still checks the
+order against the search. Cases the list does not have are in `sme-check.test.ts` (the text call
+of both model clients, the edges of the reply's form, of the values and of "disagree"), and one
+is in `sme-answer.test.ts`: a quote holding `[EMAIL]` is checked against the text that was sent.
+
 Three places differ from the file names below. The additions of §3 are in their own file,
 `knowledge-index-sme.test.ts`. T-N-06a and T-N-06b are in `knowledge-pdf-lazy.test.ts`, a file
 that reads no PDF, because that is the only place the check means anything. T-S-10a and T-S-10b

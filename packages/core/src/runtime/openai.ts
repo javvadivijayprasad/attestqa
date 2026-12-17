@@ -8,7 +8,7 @@ import {
   renderRequest,
   wireTools,
 } from "./anthropic.js";
-import type { ModelClient, ModelDecision, ModelInput, ModelUsage } from "./model.js";
+import type { ModelClient, ModelDecision, ModelInput, ModelUsage, TextRequest } from "./model.js";
 import { tokenHeaders, type TokenSource } from "./token.js";
 
 /**
@@ -261,6 +261,17 @@ export class OpenAiCompatibleModel implements ModelClient {
     const decision: ModelDecision = { calls, usage: usageOf(res) };
     if (note) decision.note = note;
     return decision;
+  }
+
+  async complete(request: TextRequest): Promise<{ text: string; usage: ModelUsage }> {
+    const res = await this.send({
+      max_completion_tokens: this.maxTokens,
+      messages: [
+        { role: "system", content: scrub(request.system).text },
+        { role: "user", content: scrub(request.user).text },
+      ],
+    });
+    return { text: textOf(res), usage: usageOf(res) };
   }
 }
 

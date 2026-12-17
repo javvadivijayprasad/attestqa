@@ -92,6 +92,12 @@ export interface ModelInput {
   notes?: string[];
 }
 
+/** One question to a model as text, with no tools (3.3.0). */
+export interface TextRequest {
+  system: string;
+  user: string;
+}
+
 export interface ModelClient {
   readonly model: string;
   /** Which provider serves this client. Absent for the scripted fixture model. */
@@ -101,6 +107,12 @@ export interface ModelClient {
   plan(input: ModelInput): Promise<{ steps: string[]; usage: ModelUsage }>;
   /** Next action. Recorded as an `inference` event (one per call, `toolName: null` for goal reached). */
   decide(input: ModelInput): Promise<ModelDecision>;
+  /**
+   * Text in, text out, no tools and none of a run's instructions: a question
+   * put to the documents (`sme/answer.ts`). A run never calls it. Optional, so
+   * a provider package written before 3.3.0 still fits.
+   */
+  complete?(request: TextRequest): Promise<{ text: string; usage: ModelUsage }>;
 }
 
 /**

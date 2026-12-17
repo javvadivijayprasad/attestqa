@@ -40,9 +40,9 @@ export const PENDING = {
   /** S-01 to S-10: finding passages for a question. */
   retrieve: false,
   /** A-01 to A-15: answering. */
-  answer: true,
+  answer: false,
   /** L-01 to L-06: the record of questions. */
-  record: true,
+  record: false,
   /** K-01 to K-04: `aqa ask`. */
   cli: true,
   /** U-01 to U-18: the tab. */

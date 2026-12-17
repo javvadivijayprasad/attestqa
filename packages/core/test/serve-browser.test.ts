@@ -75,7 +75,7 @@ describe.skipIf(!HAS_BROWSER)("the page in a browser", () => {
   afterAll(async () => {
     await serving?.close();
     await browser?.close();
-  });
+  }, 60000);
 
   it("shows every screen, at desktop and phone width, with no error and no sideways scroll", async () => {
     for (const viewport of [
@@ -357,7 +357,7 @@ describe.skipIf(!HAS_BROWSER)("the page in a browser: a project not set up yet",
   afterAll(async () => {
     await serving?.close();
     await browser?.close();
-  });
+  }, 60000);
 
   it("leads to Set up, points at the field a save needs, and offers the next step once saved", async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });

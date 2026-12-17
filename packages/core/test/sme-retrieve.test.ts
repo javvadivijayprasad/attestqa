@@ -346,8 +346,9 @@ part("retrieve")("what was taken is recorded, and stale documents are said (S-08
       const want = taken(retrieve(a.index, question));
       expect(record.passages.map((p) => p.id)).toEqual(want.map((t) => t.passage.id));
       expect(record.passages.map((p) => p.score)).toEqual(want.map((t) => t.score));
-      expect(record.passages[0]?.text).toContain("cancelled within 30 days");
-      expect(record.passages[0]?.class).toBe("specified");
+      const policy = record.passages.find((p) => p.id === a.id("Cancelling", "policy.md"));
+      expect(policy?.text).toContain("cancelled within 30 days");
+      expect(policy?.class).toBe("specified");
     },
   );
 
@@ -392,7 +393,7 @@ part("retrieve")("what was taken is recorded, and stale documents are said (S-08
       ]);
       expect(record.result).toBe("answered");
       expect(record.sentences[0]?.kept).toBe(true);
-      expect(record.passages[0]?.text).toContain("30 days");
+      expect(record.passages.find((p) => p.id === id)?.text).toContain("30 days");
       expect(record.outOfDate).toContain("have changed since they were read");
     },
   );
