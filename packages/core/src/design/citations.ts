@@ -54,6 +54,8 @@ export interface ReturnedPassage {
   file: string;
   heading: string;
   lines: string;
+  /** A PDF's passage: its page or pages (3.3.0). */
+  page?: string;
   modified: string;
   text: string;
 }
@@ -71,6 +73,7 @@ export function returnedPassages(events: AnyRunEvent[]): Map<string, ReturnedPas
         file: String(p["file"] ?? ""),
         heading: String(p["heading"] ?? ""),
         lines: String(p["lines"] ?? ""),
+        ...(typeof p["page"] === "string" && p["page"] !== "" ? { page: p["page"] } : {}),
         modified: String(p["modified"] ?? ""),
         text: String(p["text"] ?? ""),
       });
@@ -105,7 +108,7 @@ export function quoteIn(quote: string, passage: string): boolean {
 }
 
 const where = (p: ReturnedPassage): string =>
-  `${p.file}${p.heading ? ` › ${p.heading}` : ""}${p.lines ? `, lines ${p.lines}` : ""}`;
+  `${p.file}${p.heading ? ` › ${p.heading}` : ""}${p.lines ? `, lines ${p.lines}` : ""}${p.page ? `, page ${p.page}` : ""}`;
 
 /** What is wrong with the citations of one item; empty when it cites nothing or all is in order. */
 export function itemCitationProblems(

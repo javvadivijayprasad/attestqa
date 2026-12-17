@@ -32,7 +32,7 @@ import type { ModelUsage } from "../../src/runtime/model.js";
  */
 export const PENDING = {
   /** R-02 to R-07, R-17, N-06: reading PDF. */
-  pdf: true,
+  pdf: false,
   /** R-08 to R-16: reading API documents. */
   openapi: false,
   /** R-18 to R-22, K-05: the index as a whole, Word numbered lists. */

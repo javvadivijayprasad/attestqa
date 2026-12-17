@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildIndex, readIndex } from "../src/knowledge/build.js";
 import { parseGold } from "../src/report/eval-gold.js";
 import { evalRetrieval, type RetrievalResult } from "../src/report/eval-retrieval.js";
@@ -22,12 +22,14 @@ const HIT_AT_5 = 0.85;
 const ledgers: string[] = [];
 afterAll(() => ledgers.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
-function score(app: string): { result: RetrievalResult; files: string[]; goldText: string } {
+async function score(
+  app: string,
+): Promise<{ result: RetrievalResult; files: string[]; goldText: string }> {
   const goldText = readFileSync(join(EVAL, `${app}.gold.json`), "utf8");
   const gold = parseGold(JSON.parse(goldText), `${app}.gold.json`);
   const ledger = mkdtempSync(join(tmpdir(), `aqa-gold-${app}-`));
   ledgers.push(ledger);
-  const built = buildIndex({
+  const built = await buildIndex({
     workspace: join(EVAL, "documents", app),
     ledgerRoot: ledger,
     paths: ["docs"],
@@ -44,7 +46,12 @@ function score(app: string): { result: RetrievalResult; files: string[]; goldTex
 }
 
 describe.each(APPS)("the gold set of %s", (app) => {
-  const { result, files, goldText } = score(app);
+  let result: RetrievalResult;
+  let files: string[];
+  let goldText: string;
+  beforeAll(async () => {
+    ({ result, files, goldText } = await score(app));
+  });
 
   it("names only passages its documents hold", () => {
     expect(result.goldOutOfStep).toEqual([]);
@@ -72,8 +79,10 @@ describe.each(APPS)("the gold set of %s", (app) => {
 });
 
 describe("the three gold sets together", () => {
-  it("hold the 60 to 100 retrieval questions the evaluation was sized for", () => {
-    const n = APPS.map((a) => score(a).result.questions).reduce((a, b) => a + b, 0);
+  it("hold the 60 to 100 retrieval questions the evaluation was sized for", async () => {
+    const n = (await Promise.all(APPS.map((a) => score(a))))
+      .map((s) => s.result.questions)
+      .reduce((a, b) => a + b, 0);
     expect(n).toBeGreaterThanOrEqual(60);
     expect(n).toBeLessThanOrEqual(100);
   });

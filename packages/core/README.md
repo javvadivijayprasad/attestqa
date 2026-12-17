@@ -75,7 +75,7 @@ test button beside each to check it before you save:
 git is told to ignore, and the page never shows a saved key again.
 
 **4. Optional: requirement documents.** On **Documents**, name the folders that hold your
-specifications (Markdown, text or Word). A run can then look up a rule in them, such as the exact
+specifications (Markdown, text, Word, PDF or an OpenAPI document). A run can then look up a rule in them, such as the exact
 wording of a message.
 
 **5. Start a run.** On **New run**, type the story's number and choose **Find the story**. The

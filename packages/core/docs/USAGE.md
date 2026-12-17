@@ -870,9 +870,12 @@ button or a run uses them.
    `.yaml`, `.yml` or `.json` file that is OpenAPI 3 gives one passage for each operation
    (`POST /users/login`) and one for each schema, with references inside the file written out
    and example values left out. Any other YAML or JSON file is not a document and is not listed.
-   Swagger 2.0 is listed as left out: convert it to OpenAPI 3. A PDF and an old `.doc` are listed
-   as left out: save them as Word or text. If a document changed since it was read, the screen
-   says so; read them again.
+   Swagger 2.0 is listed as left out: convert it to OpenAPI 3. From 3.3.0 a PDF is read from its
+   text: each passage carries its page, the PDF's own bookmarks are its headings, and a table
+   is kept together. A scanned page is a picture and is not read; the pages left out are listed
+   by number ("pages 2 to 3 have no text"). A PDF that needs a password is listed as left out.
+   An old `.doc` is listed as left out: save it as `.docx`. If a document changed since it was
+   read, the screen says so; read them again.
 3. _Try a search._ The search a run makes: by the words in the passages, best match first, five
    at most. If the passage you expect is not found here, a run will not find it either.
 

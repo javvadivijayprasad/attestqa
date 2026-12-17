@@ -1,6 +1,7 @@
 import type { ToolClient, ToolDescriptor, ToolResult } from "../../runtime/tools.js";
 import { searchKeywords } from "../../knowledge/bm25.js";
 import { isStale, readIndex, staleness, type Staleness } from "../../knowledge/build.js";
+import { placeOf } from "../../knowledge/passages.js";
 
 /**
  * `docs.search`: the one way the model reaches the project's own documents
@@ -48,7 +49,10 @@ export interface FoundPassage {
   id: string;
   file: string;
   heading: string;
+  /** "12-18"; empty for a PDF's passage, which has `page`. */
   lines: string;
+  /** "7" or "7-8": a PDF's passage (3.3.0). */
+  page?: string;
   modified: string;
   rank: number;
   score: number;
@@ -139,7 +143,7 @@ export class DocsTools implements ToolClient {
         id: p.id,
         file: p.file,
         heading: p.heading.join(" > "),
-        lines: `${p.lines[0]}-${p.lines[1]}`,
+        ...placeOf(p),
         modified: p.modified.slice(0, 10),
         rank: hit.rank,
         score: Math.round(hit.score * 1000) / 1000,

@@ -656,7 +656,7 @@ export const CLIENT_SCRIPT = String.raw`
             offer.firstChild ? offer : null,
             h("p", {
               class: "muted",
-              text: "A folder is inside this project (" + ((state && state.workspace) || "the workspace") + ") and is written relative to it. Documents kept elsewhere are copied into a folder here first. Read: " + d.formats.join(", ") + ". A PDF is not read in this version: save it as Word or text."
+              text: "A folder is inside this project (" + ((state && state.workspace) || "the workspace") + ") and is written relative to it. Documents kept elsewhere are copied into a folder here first. Read: " + d.formats.join(", ") + ", and an API document (OpenAPI 3 in .yaml, .yml or .json). A PDF is read from its text; a scanned page is a picture and is not read."
             }),
             h("div", { class: "row" }, read),
             out

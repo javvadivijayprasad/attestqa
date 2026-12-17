@@ -45,6 +45,16 @@ T-R-18a, T-R-20a). Six cases in those two files need a later part as well and wa
 marked one by one with `needs(...)`: T-R-16a, T-R-18b, T-R-19a, T-R-21a and T-K-05a read a PDF,
 and T-R-20b asks a question. No test's expectation was changed. 124 cases are pending.
 
+**15 Dec 2026, second part of the code (PDF).** `PENDING.pdf` is `false`: the 16 cases of §1
+and the 5 that waited for a PDF run and pass, 21 more. Only T-R-20b still waits in these files,
+for answering. No expectation of a 3.3.0 test was changed. 103 cases are pending. The six
+fixtures were read back by the reader on this day and hold what they were made to hold: the
+long paragraph of `text.pdf` crosses from page 2 to page 3, the picture's word is in no text,
+`outline.pdf` has its three bookmarks, and `password.pdf` is refused as needing a password.
+Six existing test files changed because the index build is now asynchronous (an `await` each),
+and one expectation of 3.2.0 changed with the behaviour: `documents.test.ts` expected a PDF to
+be listed as left out before anything was read, and a PDF is now a document.
+
 Three places differ from the file names below. The additions of §3 are in their own file,
 `knowledge-index-sme.test.ts`. T-N-06a and T-N-06b are in `knowledge-pdf-lazy.test.ts`, a file
 that reads no PDF, because that is the only place the check means anything. T-S-10a and T-S-10b

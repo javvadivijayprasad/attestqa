@@ -105,18 +105,15 @@ describe("the Documents screen's server side", () => {
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-  it("collects Word beside Markdown, lists a PDF as left out, and passes a lock file over", () => {
+  it("collects Word beside Markdown, takes a PDF as a document (3.3.0), and passes a lock file over", () => {
     const got = collectDocuments(root, ["docs/requirements"], ctx.ledgerRoot);
+    // A PDF is a document since 3.3.0; whether it can be read is found when it is read.
     expect(got.documents.map((d) => d.file)).toEqual([
       "docs/requirements/checkout.docx",
       "docs/requirements/login.md",
+      "docs/requirements/old-spec.pdf",
     ]);
-    expect(got.skipped).toEqual([
-      {
-        file: "docs/requirements/old-spec.pdf",
-        why: "a PDF, which this version does not read: save it as Word (.docx), Markdown or text",
-      },
-    ]);
+    expect(got.skipped).toEqual([]);
     expect(got.problems).toEqual([]);
   });
 

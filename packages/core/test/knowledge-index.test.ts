@@ -136,8 +136,8 @@ describe("a document cut into passages", () => {
     const rows = passagesOf("t.md", table.join("\n"), WHEN);
     expect(rows.length).toBeGreaterThan(1);
     for (const p of rows) expect(p.text.length).toBeLessThanOrEqual(PASSAGE_CHARS);
-    expect(rows[0]!.lines[0]).toBe(3);
-    expect(rows[rows.length - 1]!.lines[1]).toBe(62);
+    expect(rows[0]!.lines![0]).toBe(3);
+    expect(rows[rows.length - 1]!.lines![1]).toBe(62);
     // Nothing is lost at a cut.
     expect(rows.map((p) => p.text).join("\n")).toBe(table.slice(2).join("\n"));
 
@@ -146,7 +146,7 @@ describe("a document cut into passages", () => {
     expect(line.length).toBeGreaterThan(2);
     for (const p of line) expect(p.text.length).toBeLessThanOrEqual(PASSAGE_CHARS);
     expect(line.map((p) => p.text).join(" ")).toBe(words);
-    expect(line.every((p) => p.lines[0] === 1 && p.lines[1] === 1)).toBe(true);
+    expect(line.every((p) => p.lines![0] === 1 && p.lines![1] === 1)).toBe(true);
   });
 });
 
@@ -250,8 +250,8 @@ describe("the index on disk", () => {
   });
   afterEach(() => rmSync(ws, { recursive: true, force: true }));
 
-  it("is three files, and reads back as it was written", () => {
-    const built = build(["docs"]);
+  it("is three files, and reads back as it was written", async () => {
+    const built = await build(["docs"]);
     expect(built.ok).toBe(true);
     if (!built.ok) return;
     const dir = join(ledger, KNOWLEDGE_DIR);
@@ -284,16 +284,16 @@ describe("the index on disk", () => {
     expect(JSON.parse(lines[0]!)).toHaveProperty("id");
   });
 
-  it("gives the same passages and the same index for the same documents", () => {
-    build(["docs"]);
+  it("gives the same passages and the same index for the same documents", async () => {
+    await build(["docs"]);
     const dir = join(ledger, KNOWLEDGE_DIR);
     const first = [PASSAGES_FILE, KEYWORDS_FILE].map((f) => readFileSync(join(dir, f), "utf8"));
-    build(["docs", "docs/rules.md"]);
+    await build(["docs", "docs/rules.md"]);
     const again = [PASSAGES_FILE, KEYWORDS_FILE].map((f) => readFileSync(join(dir, f), "utf8"));
     expect(again).toEqual(first);
   });
 
-  it("never indexes what the agent or the test runner wrote", () => {
+  it("never indexes what the agent or the test runner wrote", async () => {
     put("docs/run.md", "## agentic-qa run 20261115T142723Z\n\nPhone must be 1 character.");
     put("docs/test-results/a/error-context.md", "# Page snapshot\n\nPhone must be 2 characters.");
     put("docs/.aqa-report/qa.md", "# QA record\n\nPhone must be 3 characters.");
@@ -303,10 +303,10 @@ describe("the index on disk", () => {
     put("docs/tool.ts", "// Phone must be 7 characters.");
     put("docs/blob.md", Buffer.from([35, 32, 0, 1, 2]));
     for (const own of [".aqa", "docs/test-results", "docs/node_modules/x"]) {
-      const named = build([own]);
+      const named = await build([own]);
       expect(!named.ok && named.message, own).toContain("which is never indexed");
     }
-    const built = build(["docs"]);
+    const built = await build(["docs"]);
     expect(built.ok).toBe(true);
     if (!built.ok) return;
     expect(built.manifest.files.map((f) => f.file)).toEqual(["docs/notes.txt", "docs/rules.md"]);
@@ -321,29 +321,29 @@ describe("the index on disk", () => {
     );
   });
 
-  it("stops, and writes nothing, when a path is wrong", () => {
-    const missing = build(["docs", "specs"]);
+  it("stops, and writes nothing, when a path is wrong", async () => {
+    const missing = await build(["docs", "specs"]);
     expect(missing).toEqual({
       ok: false,
       message: 'agent.knowledge.paths: "specs" is not in the workspace',
     });
     put("docs/schema.sql", "CREATE TABLE t (id INTEGER);");
-    const wrongKind = build(["docs/schema.sql"]);
+    const wrongKind = await build(["docs/schema.sql"]);
     expect(!wrongKind.ok && wrongKind.message).toContain(
       "docs/schema.sql: not Markdown, plain text or Word",
     );
-    const outside = build(["../elsewhere"]);
+    const outside = await build(["../elsewhere"]);
     expect(!outside.ok && outside.message).toContain("must stay inside the workspace");
     put("empty/readme.md", "# Only a heading\n");
-    const nothing = build(["empty"]);
+    const nothing = await build(["empty"]);
     expect(!nothing.ok && nothing.message).toContain("nothing to index under empty");
-    const none = build([]);
+    const none = await build([]);
     expect(!none.ok && none.message).toContain("add agent.knowledge.paths");
     expect(existsSync(join(ledger, KNOWLEDGE_DIR))).toBe(false);
   });
 
-  it("says when the documents have moved on, and is not fooled by a file saved unchanged", () => {
-    const built = build(["docs"]);
+  it("says when the documents have moved on, and is not fooled by a file saved unchanged", async () => {
+    const built = await build(["docs"]);
     if (!built.ok) throw new Error(built.message);
     expect(isStale(staleness(built.manifest, ws, ledger))).toBe(false);
     put("docs/rules.md", RULES);
@@ -359,10 +359,10 @@ describe("the index on disk", () => {
     });
   });
 
-  it("refuses an index that is missing, half-written or cut by another chunker", () => {
+  it("refuses an index that is missing, half-written or cut by another chunker", async () => {
     expect(readIndex(ledger)).toMatchObject({ ok: false });
     expect((readIndex(ledger) as { message: string }).message).toContain('run "aqa index" first');
-    build(["docs"]);
+    await build(["docs"]);
     const dir = join(ledger, KNOWLEDGE_DIR);
     const manifest = readFileSync(join(dir, KNOWLEDGE_MANIFEST), "utf8");
 
@@ -371,7 +371,7 @@ describe("the index on disk", () => {
       "does not match its manifest",
     );
 
-    build(["docs"]);
+    await build(["docs"]);
     writeFileSync(
       join(dir, KNOWLEDGE_MANIFEST),
       manifest.replace(`"chunker": ${CHUNKER_VERSION}`, '"chunker": 0'),
@@ -381,7 +381,7 @@ describe("the index on disk", () => {
     );
   });
 
-  it("collects each document once, in file order", () => {
+  it("collects each document once, in file order", async () => {
     const { documents, problems } = collectDocuments(ws, ["docs/rules.md", "docs"], ledger);
     expect(problems).toEqual([]);
     expect(documents.map((d) => d.file)).toEqual(["docs/notes.txt", "docs/rules.md"]);

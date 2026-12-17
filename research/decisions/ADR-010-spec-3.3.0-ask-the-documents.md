@@ -1,6 +1,6 @@
 # Functional specification — 3.3.0, Domain SME part 1: ask the documents
 
-Date: 2026-12-13 · Status: approved by the maintainer on 13 Dec 2026, with the six decisions of §12 as written; changed on 14 Dec 2026 with his approval (R-01, R-08, R-10, R-22, N-02, N-04; §12 items 7 and 8), and made exact in R-14 and E-01 when the gold file was written · Follows ADR-010
+Date: 2026-12-13 · Status: approved by the maintainer on 13 Dec 2026, with the six decisions of §12 as written; changed on 14 Dec 2026 with his approval (R-01, R-08, R-10, R-22, N-02, N-04; §12 items 7 and 8), and made exact in R-14 and E-01 when the gold file was written; R-01 made consistent with R-07 on 15 Dec 2026 (a long Word table) · Follows ADR-010
 
 This says what 3.3.0 does, as numbered requirements. Each one can be tested, and every test case
 written for 3.3.0 names the requirement it proves. The tests are written before the code. Where
@@ -39,7 +39,7 @@ A run changes in one way only: `docs.search` can return a passage from a PDF or 
 
 | No. | Requirement |
 | --- | --- |
-| R-01 | Markdown, text and Word files are read and cut exactly as in 3.2.0. The id of every passage from them is the same as in 3.2.0. The one exception is a Word passage that holds a numbered list (R-22): its text gains the numbers, so its id changes. |
+| R-01 | Markdown, text and Word files are read and cut exactly as in 3.2.0. The id of every passage from them is the same as in 3.2.0. The one exception is a Word passage that holds a numbered list (R-22): its text gains the numbers, so its id changes. The same holds for a Word table too long for one passage (R-07): each of its pieces now starts with the header row, so their ids change. |
 | R-02 | A `.pdf` file in a named folder is read. Its text is taken from the text layer; no picture is turned into text. |
 | R-03 | Every passage from a PDF carries the page it starts on, and the last page when it runs over. The tab and `aqa ask` show "page 7", not a line range. |
 | R-04 | A PDF's own headings (its outline, when it has one) give the heading path. A PDF with no outline has passages with a page and no heading. |

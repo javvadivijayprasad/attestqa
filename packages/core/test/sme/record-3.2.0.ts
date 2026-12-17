@@ -22,7 +22,7 @@ const ledgerRoot = join(root, ".aqa");
 mkdirSync(join(root, "docs"));
 for (const [name, body] of Object.entries(UNCHANGED_DOCS))
   writeFileSync(join(root, "docs", name), body);
-const made = buildIndex({ workspace: root, ledgerRoot, paths: ["docs"], version: "3.2.0" });
+const made = await buildIndex({ workspace: root, ledgerRoot, paths: ["docs"], version: "3.2.0" });
 if (!made.ok) throw new Error(made.message);
 const index = readIndex(ledgerRoot);
 if (!index.ok) throw new Error(index.message);

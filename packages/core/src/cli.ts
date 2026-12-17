@@ -1687,7 +1687,7 @@ export async function index(args: string[], io: CliIo): Promise<number> {
     agent?: { knowledge?: unknown };
   } | null;
   const knowledge = knowledgeConfig(raw?.agent?.knowledge, `${path}: agent.knowledge`);
-  const result = buildIndex({
+  const result = await buildIndex({
     workspace: flag(args, "--workspace") ?? ".",
     ledgerRoot: flag(args, "--ledger") ?? ".aqa",
     paths: knowledge?.paths ?? [],

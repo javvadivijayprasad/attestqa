@@ -45,7 +45,6 @@ export const MAX_DOC_BYTES = 2_000_000;
 export const MAX_DOCX_BYTES = 30_000_000;
 /** Kinds a person expects to be read and that are not: said, where other files are passed over. */
 const UNREAD: Record<string, string> = {
-  ".pdf": "a PDF, which this version does not read: save it as Word (.docx), Markdown or text",
   ".doc": "an old Word format (.doc): save it as .docx",
 };
 
@@ -101,6 +100,11 @@ export interface Document {
   modified: string;
   /** An API document, already cut: an operation and a schema are each a passage. */
   api?: Extract<ApiRead, { kind: "api" }>;
+  /**
+   * A PDF, not yet read: collecting is done on every search to see what has
+   * changed, and must not load the PDF reader. `buildIndex` reads it.
+   */
+  pdf?: Buffer;
 }
 
 const sha256 = (s: string | Buffer): string => createHash("sha256").update(s).digest("hex");
@@ -150,10 +154,24 @@ export function collectDocuments(
       if (read.kind === "skip") return why(read.why);
       documents.set(file, {
         file,
-        text: "",
+        text: read.passages.map((p) => p.text).join("\n\n"),
         hash: sha256(bytes),
         modified: stat.mtime.toISOString(),
         api: read,
+      });
+      return;
+    }
+    if (ext === ".pdf") {
+      if (isSecretPath(file)) return why("a credential file by name");
+      const stat = lstatSync(abs);
+      if (stat.size > MAX_DOCX_BYTES) return why(`larger than ${MAX_DOCX_BYTES} bytes`);
+      const bytes = readFileSync(abs);
+      documents.set(file, {
+        file,
+        text: "",
+        hash: sha256(bytes),
+        modified: stat.mtime.toISOString(),
+        pdf: bytes,
       });
       return;
     }
@@ -254,8 +272,11 @@ export interface BuildOptions {
   now?: Date;
 }
 
-/** Build the index and write it under `<ledger root>/knowledge/`. */
-export function buildIndex(opts: BuildOptions): BuildResult {
+/**
+ * Build the index and write it under `<ledger root>/knowledge/`. Asynchronous
+ * since 3.3.0, because a PDF is read by a library that is.
+ */
+export async function buildIndex(opts: BuildOptions): Promise<BuildResult> {
   if (opts.paths.length === 0)
     return {
       ok: false,
@@ -263,19 +284,33 @@ export function buildIndex(opts: BuildOptions): BuildResult {
         "no document folder is configured — add agent.knowledge.paths to the config " +
         '(for example paths: ["docs/requirements"])',
     };
-  const { documents, skipped, problems } = collectDocuments(
-    opts.workspace,
-    opts.paths,
-    opts.ledgerRoot,
-  );
+  const {
+    documents,
+    skipped: passed,
+    problems,
+  } = collectDocuments(opts.workspace, opts.paths, opts.ledgerRoot);
   if (problems.length > 0)
     return { ok: false, message: `agent.knowledge.paths: ${problems.join("; ")}` };
 
   const passages: Passage[] = [];
   const files: KnowledgeManifest["files"] = [];
+  const skipped = [...passed];
   for (const d of documents) {
     const ext = extname(d.file).toLowerCase();
-    const own = d.api ? d.api.passages : passagesOf(d.file, d.text, d.modified, ext !== ".txt");
+    let own: Passage[];
+    if (d.pdf) {
+      // Loaded here and only here, so a project without a PDF never loads the reader.
+      const { pdfPassages } = await import("./pdf.js");
+      const read = await pdfPassages(d.file, d.pdf, d.modified);
+      if (read.ok && read.characters > MAX_DOC_BYTES)
+        skipped.push({ file: d.file, why: `more than ${MAX_DOC_BYTES} characters of text` });
+      else if (!read.ok) skipped.push({ file: d.file, why: read.problem });
+      if (!read.ok || read.characters > MAX_DOC_BYTES) continue;
+      // Read in part: the file is among those read, and the pages that were not are said.
+      if (read.note) skipped.push({ file: d.file, why: read.note });
+      own = read.passages;
+    } else if (d.api) own = d.api.passages;
+    else own = passagesOf(d.file, d.text, d.modified, ext !== ".txt", ext === ".docx");
     // Everything read from a document is what the project specified (R-16).
     passages.push(...own.map((p) => ({ ...p, class: "specified" as const })));
     files.push({
@@ -283,10 +318,11 @@ export function buildIndex(opts: BuildOptions): BuildResult {
       hash: d.hash,
       modified: d.modified,
       passages: own.length,
-      kind: d.api ? "api" : ext === ".docx" ? "word" : "text",
+      kind: d.pdf ? "pdf" : d.api ? "api" : ext === ".docx" ? "word" : "text",
       ...(d.api ? { operations: d.api.operations, schemas: d.api.schemas } : {}),
     });
   }
+  skipped.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
   if (passages.length === 0)
     return {
       ok: false,
@@ -380,10 +416,13 @@ export function staleness(
   const { documents } = collectDocuments(workspace, manifest.paths, ledgerRoot);
   const now = new Map(documents.map((d) => [d.file, d.hash]));
   const then = new Map(manifest.files.map((f) => [f.file, f.hash]));
+  // A PDF that could not be read (a scan, a password) was seen by the build
+  // and is listed as left out: it is not a file added since.
+  const leftOut = new Set(manifest.skipped.map((s) => s.file));
   return {
     changed: [...then.keys()].filter((f) => now.has(f) && now.get(f) !== then.get(f)),
     removed: [...then.keys()].filter((f) => !now.has(f)),
-    added: [...now.keys()].filter((f) => !then.has(f)),
+    added: [...now.keys()].filter((f) => !then.has(f) && !leftOut.has(f)),
   };
 }
 

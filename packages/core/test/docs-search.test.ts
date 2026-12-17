@@ -75,7 +75,7 @@ describe("docs.search", () => {
   });
 
   it("returns the passage that states the value, with where it came from and how old it is", async () => {
-    expect(index().ok).toBe(true);
+    expect((await index()).ok).toBe(true);
     const r = await search({ query: "phone length" });
     expect(r.ok).toBe(true);
     expect(r.artefacts).toEqual([]);
@@ -102,7 +102,7 @@ describe("docs.search", () => {
   });
 
   it("says first, in every result, that passages are text and the story wins", async () => {
-    index();
+    await index();
     const out = (await search({ query: "notes agent bug" })).result as DocsSearchResult;
     // The planted instruction comes back as what it is: words in a passage,
     // under a header that says so. The tool does nothing else with it.
@@ -118,7 +118,7 @@ describe("docs.search", () => {
       "docs/many.md",
       Array.from({ length: 9 }, (_, i) => `## Rule ${i}\n\nPhone rule number ${i}.\n`).join("\n"),
     );
-    index();
+    await index();
     expect(MAX_PASSAGES).toBe(5);
     const all = (await search({ query: "phone rule" })).result as DocsSearchResult;
     expect(all.passages).toHaveLength(5);
@@ -129,7 +129,7 @@ describe("docs.search", () => {
   });
 
   it("says so when nothing matches, and that is not a failure", async () => {
-    index();
+    await index();
     const r = await search({ query: "refund cancellation" });
     expect(r.ok).toBe(true);
     const out = r.result as DocsSearchResult;
@@ -139,7 +139,7 @@ describe("docs.search", () => {
   });
 
   it("answers from the index as built and says the documents have moved on", async () => {
-    index();
+    await index();
     put("docs/rules.md", RULES.replace("11 and 21", "10 and 20"));
     put("docs/new.md", "# New\n\nA new phone rule.");
     const out = (await search({ query: "phone length" })).result as DocsSearchResult;
@@ -161,7 +161,7 @@ describe("docs.search", () => {
     expect(message).toContain('run "aqa index" first');
     expect(message).toContain("take the value from the live page");
 
-    index();
+    await index();
     for (const bad of [{}, { query: "  " }, { query: 7 }, { query: "x".repeat(301) }])
       expect((await search(bad)).ok, JSON.stringify(bad).slice(0, 40)).toBe(false);
     for (const limit of [0, -1, 1.5, "3"])
@@ -202,7 +202,7 @@ describe("the skill and document search", () => {
     );
   });
 
-  it("allows the tool and keeps its results as sources", () => {
+  it("allows the tool and keeps its results as sources", async () => {
     for (const tracker of ["ado", "jira"] as const) {
       const skill = storyToTestsSkill({
         workItem: tracker === "jira" ? "SHOP-1" : "1",

@@ -20,6 +20,7 @@ import {
   readIndex,
   staleness,
 } from "../knowledge/build.js";
+import { placeOf } from "../knowledge/passages.js";
 import { knowledgePathProblem } from "../knowledge/paths.js";
 import { describeStaleness, MAX_PASSAGES } from "../mcp/adapters/docs.js";
 import type { ServeContext } from "./api.js";
@@ -98,7 +99,7 @@ function foldersWithDocuments(workspace: string, ledgerRoot: string): string[] {
 
 export async function documentsView(ctx: ServeContext): Promise<DocumentsView> {
   const view: DocumentsView = {
-    formats: [...DOC_EXTENSIONS],
+    formats: [...DOC_EXTENSIONS, ".pdf"],
     paths: [],
     folders: foldersWithDocuments(ctx.workspace, ctx.ledgerRoot),
     files: [],
@@ -145,6 +146,29 @@ export async function documentsView(ctx: ServeContext): Promise<DocumentsView> {
     view.outOfDate =
       "The index was built from other folders than the config names now. Read the documents again.";
   else {
+    // Whether a PDF can be read is known once it has been read: the last
+    // reading says which ones gave no text and why, and how much the others hold.
+    const read = new Set(m.files.map((f) => f.file));
+    const isPdf = (file: string): boolean => file.toLowerCase().endsWith(".pdf");
+    const there = new Set(view.files.map((f) => f.file));
+    view.files = view.files
+      .filter(
+        (f) => !isPdf(f.file) || read.has(f.file) || !m.skipped.some((x) => x.file === f.file),
+      )
+      .map((f) =>
+        isPdf(f.file) && read.has(f.file)
+          ? {
+              ...f,
+              characters: index.passages
+                .filter((x) => x.file === f.file)
+                .reduce((n, x) => n + x.text.length, 0),
+            }
+          : f,
+      );
+    view.leftOut = [
+      ...view.leftOut,
+      ...m.skipped.filter((x) => isPdf(x.file) && there.has(x.file)),
+    ].sort((x, y) => (x.file < y.file ? -1 : x.file > y.file ? 1 : 0));
     const stale = staleness(m, ctx.workspace, ctx.ledgerRoot);
     if (isStale(stale))
       view.outOfDate = (describeStaleness(stale) ?? "").replace(
@@ -234,7 +258,7 @@ export async function documentsBuild(
     return { ok: false, message: (e as Error).message };
   }
   if (paths.length === 0) return { ok: false, message: "Name a folder first." };
-  const r = buildIndex({
+  const r = await buildIndex({
     workspace: ctx.workspace,
     ledgerRoot: ctx.ledgerRoot,
     paths,
@@ -256,6 +280,8 @@ export interface FoundOnPage {
   file: string;
   heading: string;
   lines: string;
+  /** A PDF's passage: its page or pages. */
+  page?: string;
   modified: string;
   score: number;
   text: string;
@@ -292,7 +318,7 @@ export function documentsSearch(
       id: p.id,
       file: p.file,
       heading: p.heading.join(" > "),
-      lines: `${p.lines[0]}-${p.lines[1]}`,
+      ...placeOf(p),
       modified: p.modified.slice(0, 10),
       score: Math.round(hit.score * 1000) / 1000,
       text: p.text,

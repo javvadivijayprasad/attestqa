@@ -21,8 +21,10 @@ export interface Passage {
   file: string;
   /** The headings above the passage, outermost first. Empty before the first heading. */
   heading: string[];
-  /** First and last line in the file, counted from 1. */
-  lines: [number, number];
+  /** First and last line in the file, counted from 1. A PDF's passage has `page` and no lines. */
+  lines?: [number, number];
+  /** First and last page, counted from 1 (3.3.0): a PDF's passage. */
+  page?: [number, number];
   /** When the file was last modified (ISO 8601), so a reader can see age. */
   modified: string;
   /** sha256 of `text`. */
@@ -42,6 +44,16 @@ export function headingSlug(heading: string): string {
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, "-")
     .replace(/^-+|-+$/g, "");
+}
+
+/** Where a passage is in its file, as text: a line range, or for a PDF its page or pages. */
+export function placeOf(p: Pick<Passage, "lines" | "page">): { lines: string; page?: string } {
+  return {
+    lines: p.lines ? `${p.lines[0]}-${p.lines[1]}` : "",
+    ...(p.page
+      ? { page: p.page[0] === p.page[1] ? `${p.page[0]}` : `${p.page[0]}-${p.page[1]}` }
+      : {}),
+  };
 }
 
 export function passageId(file: string, heading: readonly string[], hash: string): string {
@@ -73,6 +85,8 @@ export function passagesOf(
   content: string,
   modified: string,
   markdown = true,
+  /** A table too long for one passage has its first row at the top of each piece (Word, 3.3.0). */
+  tableHeads = false,
 ): Passage[] {
   const lines = (content.charCodeAt(0) === 0xfeff ? content.slice(1) : content)
     .replace(/\r\n?/g, "\n")
@@ -85,7 +99,7 @@ export function passagesOf(
   let fence: string | undefined;
 
   const closePara = (): void => {
-    if (para) units.push(...fit(para));
+    if (para) units.push(...((tableHeads ? tableFit(para) : undefined) ?? fit(para)));
     para = undefined;
   };
   const closeSection = (): void => {
@@ -138,6 +152,31 @@ export function passagesOf(
 
 function unit(n: number, text: string): Unit {
   return { first: n, last: n, text };
+}
+
+/**
+ * A table over the limit as pieces cut between rows, each starting with the
+ * first row; undefined for anything else, which `fit` cuts.
+ */
+function tableFit(p: Unit): Unit[] | undefined {
+  if (p.text.length <= PASSAGE_CHARS) return undefined;
+  const rows = p.text.split("\n");
+  const head = rows[0] as string;
+  if (rows.length < 3 || !rows.every((r) => /^\|.*\|$/.test(r))) return undefined;
+  if (rows.some((r) => head.length + 1 + r.length > PASSAGE_CHARS)) return undefined;
+  const out: Unit[] = [];
+  let cur: Unit | undefined;
+  rows.slice(1).forEach((row, i) => {
+    const n = p.first + 1 + i;
+    if (cur && cur.text.length + 1 + row.length <= PASSAGE_CHARS)
+      cur = { ...cur, last: n, text: `${cur.text}\n${row}` };
+    else {
+      if (cur) out.push(cur);
+      cur = { first: n, last: n, text: `${head}\n${row}` };
+    }
+  });
+  if (cur) out.push(cur);
+  return out;
 }
 
 /** One paragraph as units no longer than the limit: whole, else by line, else by word. */

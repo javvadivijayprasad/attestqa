@@ -704,7 +704,7 @@ describe("the evaluation", () => {
     expect(barsMissed(retrievalOnly)).toEqual([]);
   });
 
-  it("says in notes what a reader would otherwise be misled by", () => {
+  it("says in notes what a reader would otherwise be misled by", async () => {
     const told = evaluate({
       gold,
       goldFile: "g",
@@ -743,10 +743,10 @@ describe("aqa eval", () => {
     return join(dir, name);
   };
 
-  beforeEach(() => {
+  beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), "aqa-eval-"));
     put("ws/docs/requirements/contact-form.md", RULES);
-    const built = buildIndex({
+    const built = await buildIndex({
       workspace: join(dir, "ws"),
       ledgerRoot: join(dir, ".aqa"),
       paths: ["docs"],
