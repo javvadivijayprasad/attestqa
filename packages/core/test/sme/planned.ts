@@ -44,7 +44,7 @@ export const PENDING = {
   /** L-01 to L-06: the record of questions. */
   record: false,
   /** K-01 to K-04: `aqa ask`. */
-  cli: true,
+  cli: false,
   /** U-01 to U-18: the tab. */
   page: true,
   /** E-01 to E-04: measuring. */

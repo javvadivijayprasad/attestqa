@@ -58,6 +58,11 @@ src/
     passages.ts       a document cut into passages; the passage id
     bm25.ts           keyword ranking (BM25), tokeniser, query stop words
     build.ts          aqa index: collect, write, read back, staleness
+  sme/
+    retrieve.ts       the passages for a person's question
+    answer.ts         aqa ask: passages, one model call, check, record
+    check.ts          the reply's form; each sentence against its quotes
+    record.ts         questions.jsonl; render.ts prints it
   memory/
     facts.ts          the facts the run ledgers support, and what confirms each
     store.ts          aqa memory: rebuild, list, why; the facts file and its manifest
@@ -370,6 +375,8 @@ attempted" from "attempted and refused" from "attempted and failed".
 aqa replay <path> [--out <file>]
 aqa discover [--servers …] [--out docs/tools-observed.md] [--workspace .]
 aqa index --config <file> [--workspace .] [--ledger .aqa]
+aqa ask "<question>" --config <file> [--workspace .] [--ledger .aqa] [--env .env] [--json]
+aqa ask --list [--ledger .aqa] [--json]
 aqa eval [<runs>…] --gold <file> [--on <runs>] [--off <runs>] [--ledger .aqa]
          [--prices <file>] [--out eval.json] [--html eval.html] [--skip-retrieval]
 aqa run "<request>" --config <file> [--ledger .aqa] [--workspace .] [--env .env]
@@ -383,6 +390,15 @@ aqa serve [--config <file>] [--workspace .] [--ledger .aqa] [--env .env] [--port
 `manifest.json` (file hashes, chunker version, build time, the attestqa version, and a hash of
 the other two files — an index whose files do not match its manifest is refused). It exits 0, or
 1 with the reason. The exit codes below are those of `aqa run`.
+
+`aqa ask` (3.3.0, additive) adds one line to `<ledger>/sme/questions.jsonl` for each question that
+reaches the search: `n`, `at`, `question`, `passages[]` (`id`, `file`, `heading`, `lines?`, `page?`,
+`class`, `modified`, `text`, `score`), `model` (null when none was called), `calls`, `replies[]`,
+`sentences[]` (`text`, `step?`, `citations[]` with `passage`, `quote`, `verified`, `why?`, then
+`kept` and `why?`), `result` (`answered`, `not_covered`, `disagree`, `error`), `error?`,
+`outOfDate?`, `tokens`, `costUsd?`, `version`, `ms`. `--json` prints that line. It exits 0 for an
+answer, also when the documents disagree, 3 for not covered, 1 for an error and 2 for a wrong
+setting or a wrong use of the command.
 
 `aqa memory rebuild` writes `<ledger>/memory/`: `facts.jsonl` (one fact per line, in key order:
 `key`, `kind`, `value`, `confirmedBy`, `learnedFrom`, `runs`) and `manifest.json` (the facts

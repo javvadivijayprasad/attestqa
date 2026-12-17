@@ -81,6 +81,12 @@ order against the search. Cases the list does not have are in `sme-check.test.ts
 of both model clients, the edges of the reply's form, of the values and of "disagree"), and one
 is in `sme-answer.test.ts`: a quote holding `[EMAIL]` is checked against the text that was sent.
 
+**17 Dec 2026, fifth part of the code (`aqa ask`).** `PENDING.cli` is `false`: the cases of
+`sme-cli.test.ts` run and pass. One expectation was corrected: T-K-01a wanted "page 3" for a
+passage that starts on page 2, and R-03 asks for both pages, "pages 2-3". Four cases were added that the list
+does not have: a dropped sentence is named apart and steps are numbered, an error with `--json`,
+an unknown option, and `--list` when nothing was asked and with `--json`.
+
 Three places differ from the file names below. The additions of §3 are in their own file,
 `knowledge-index-sme.test.ts`. T-N-06a and T-N-06b are in `knowledge-pdf-lazy.test.ts`, a file
 that reads no PDF, because that is the only place the check means anything. T-S-10a and T-S-10b

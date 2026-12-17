@@ -56,6 +56,9 @@ import { DocsTools } from "./mcp/adapters/docs.js";
 import { MemoryTools } from "./mcp/adapters/memory.js";
 import { generateSeed, renderSeed } from "./seed/seed.js";
 import { buildIndex, readIndex, renderIndex } from "./knowledge/build.js";
+import { ask as askDocuments, type AskOptions } from "./sme/answer.js";
+import { readQuestions } from "./sme/record.js";
+import { renderAnswer, renderQuestions } from "./sme/render.js";
 import { FACT_KINDS } from "./memory/facts.js";
 import { readFacts, rebuildMemory, renderList, renderRebuild, renderWhy } from "./memory/store.js";
 import { barsMissed, evaluate, readRun, renderEval, runFolders } from "./report/eval.js";
@@ -180,6 +183,18 @@ Usage:
       by itself, so what a run was told always has a record. Run reports, failure
       snapshots, credential files and node_modules are never indexed.
 
+  aqa ask "<question>" --config <ai-quality.config.yaml> [--workspace .] [--ledger .aqa]
+          [--env .env] [--json]
+  aqa ask --list [--ledger .aqa] [--json]
+      Answer a question from the project's own documents, as aqa index read them. The
+      passages found are sent with the question to the project's model, in one call with
+      no tools (two when the first reply cannot be read). A sentence is shown only when
+      its quote is in the passage it names, with that passage under it. The key is read
+      from the .env file only. Every question is added to <ledger>/sme/questions.jsonl;
+      --list prints them, newest first, and --json prints the recorded line.
+      Exit codes: 0 answered (also when the documents disagree), 3 not covered,
+      1 error, 2 wrong setting or wrong use.
+
   aqa memory rebuild [--ledger .aqa]
   aqa memory list [--kind <kind>] [--ledger .aqa]
   aqa memory why <key> [--ledger .aqa]
@@ -272,6 +287,7 @@ export async function main(argv: string[], io: CliIo = stdio()): Promise<number>
     if (cmd === "coverage") return coverage(rest, io);
     if (cmd === "seed") return await seed(rest, io);
     if (cmd === "index") return await index(rest, io);
+    if (cmd === "ask") return await ask(rest, io);
     if (cmd === "eval") return await evalCommand(rest, io);
     if (cmd === "memory") return memory(rest, io);
     if (cmd === "run") return await run(rest, io);
@@ -1251,21 +1267,6 @@ function openInBrowser(url: string): void {
   }
 }
 
-// Only run when invoked as the CLI entry (tsup banner adds the shebang).
-const isEntry =
-  typeof process !== "undefined" &&
-  Array.isArray(process.argv) &&
-  /(^|[\\/])(cli\.(js|ts|mjs)|aqa)$/.test(process.argv[1] ?? "");
-if (isEntry) {
-  main(process.argv.slice(2)).then(
-    (code) => process.exit(code),
-    (err) => {
-      process.stderr.write(`aqa: ${(err as Error).message}\n`);
-      process.exit(1);
-    },
-  );
-}
-
 /**
  * One short line for an event worth watching, or "" for the rest.
  *
@@ -1701,6 +1702,72 @@ export async function index(args: string[], io: CliIo): Promise<number> {
   return 0;
 }
 
+const ASK_VALUE_FLAGS = ["--config", "--workspace", "--ledger", "--env"];
+const ASK_SWITCHES = ["--json", "--list"];
+
+/**
+ * `aqa ask`: a question answered from the project's documents. See USAGE and
+ * sme/answer.ts. `deps.model` is for tests; the product uses the project's model.
+ */
+export async function ask(
+  args: string[],
+  io: CliIo,
+  deps: Pick<AskOptions, "model"> = {},
+): Promise<number> {
+  const wrong = (message: string): number => {
+    io.err(`aqa ask: ${message}\n`);
+    return 2;
+  };
+  const words: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (ASK_VALUE_FLAGS.includes(a)) {
+      if (args[++i] === undefined) return wrong(`${a} needs a value`);
+    } else if (a.startsWith("--") && !ASK_SWITCHES.includes(a)) {
+      return wrong(`unknown option ${a}`);
+    } else if (!a.startsWith("--")) words.push(a);
+  }
+  const json = args.includes("--json");
+  const ledgerRoot = resolve(flag(args, "--ledger") ?? ".aqa");
+  if (args.includes("--list")) {
+    const asked = readQuestions(ledgerRoot);
+    io.out(
+      json
+        ? asked
+            .reverse()
+            .map((r) => `${JSON.stringify(r)}\n`)
+            .join("")
+        : renderQuestions(asked),
+    );
+    return 0;
+  }
+  if (words.length === 0)
+    return wrong('give a question: aqa ask "<question>" --config <ai-quality.config.yaml>');
+  const file = flag(args, "--config");
+  if (!file) return wrong("--config <ai-quality.config.yaml> is required");
+  const configFile = resolve(file);
+  if (!existsSync(configFile)) return wrong(`config file not found: ${configFile}`);
+  const env = flag(args, "--env");
+  const outcome = await askDocuments({
+    workspace: resolve(flag(args, "--workspace") ?? "."),
+    ledgerRoot,
+    configFile,
+    question: words.join(" "),
+    version: packageVersion(),
+    ...(env ? { envFile: resolve(env) } : {}),
+    ...(deps.model ? { model: deps.model } : {}),
+  });
+  if (!outcome.ok) return wrong(outcome.message);
+  const { record } = outcome;
+  if (json) io.out(`${JSON.stringify(record)}\n`);
+  if (record.result === "error") {
+    io.err(`aqa ask: ${record.error ?? "the question could not be answered"}\n`);
+    return 1;
+  }
+  if (!json) io.out(renderAnswer(record));
+  return record.result === "not_covered" ? 3 : 0;
+}
+
 /**
  * `aqa memory`: the facts earlier runs support, rebuilt from their ledgers. See
  * USAGE and memory/facts.ts. Offline: it reads ledgers and writes one folder.
@@ -1954,4 +2021,21 @@ export async function checkRules(args: string[], io: CliIo): Promise<number> {
     }
   }
   return deadlocks > 0 ? 2 : 0;
+}
+
+// Only run when invoked as the CLI entry (tsup banner adds the shebang). Last in the
+// file on purpose: a command that starts higher up runs before the constants below it
+// are set (found with `aqa ask`, 17 Dec 2026).
+const isEntry =
+  typeof process !== "undefined" &&
+  Array.isArray(process.argv) &&
+  /(^|[\\/])(cli\.(js|ts|mjs)|aqa)$/.test(process.argv[1] ?? "");
+if (isEntry) {
+  main(process.argv.slice(2)).then(
+    (code) => process.exit(code),
+    (err) => {
+      process.stderr.write(`aqa: ${(err as Error).message}\n`);
+      process.exit(1);
+    },
+  );
 }

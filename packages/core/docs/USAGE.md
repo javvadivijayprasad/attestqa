@@ -251,6 +251,34 @@ your machine. It prints the files it indexed and any it left out, with the reaso
   design. If that design cites a passage whose text has since changed, or the index is no
   longer there, the story is designed again and you are asked to approve it again.
 
+**Asking the documents a question (optional, 3.3.0).** Once the documents are read, you can ask
+them something yourself:
+
+```bash
+aqa ask "Within how many days can a policy be cancelled?" --config ai-quality.config.yaml --workspace ./my-playwright-project --ledger ./my-playwright-project/.aqa
+aqa ask --list --ledger ./my-playwright-project/.aqa
+```
+
+`--ledger` is the folder `aqa index` wrote to; without it, both commands use `.aqa` in the folder
+you are in.
+
+- **What is sent.** The question and the passages found for it go to the project's own model
+  (`agent.model`), in one call with no tools. It costs what that call costs, and the cost is
+  printed when the price is known. A second call is made only when the first reply cannot be read.
+- **The key** is read from the project's `.env` (or the file `--env` names) and from nowhere else.
+  A key that is set only in the terminal works for `aqa run` and not here.
+- **What is shown.** Each sentence with the file, heading, lines or page, and the words it quotes.
+  A sentence is shown only when its quote is in that passage and every number, code and quoted
+  wording in it is in the quote. One that fails is listed apart, with the reason. The check cannot
+  tell whether a quote supports the sentence: that is what you are reading it for.
+- **"Not covered"** means the documents do not say. **"The documents disagree"** shows what each
+  says and names neither as right.
+- **The record.** Every question is added to `<ledger>/sme/questions.jsonl` with the passages sent,
+  the reply and what the check decided. No run reads it, and it is never searched as a document.
+  `--json` prints the recorded line.
+- **Exit codes:** 0 answered, also when the documents disagree; 3 not covered; 1 error; 2 a wrong
+  setting or a wrong use of the command.
+
 ### 3.3 `ai-quality.config.yaml` — what the agent may do, and where
 
 Copy `examples/ai-quality.jira.config.yaml` (Jira) or `examples/ai-quality.config.yaml` (Azure

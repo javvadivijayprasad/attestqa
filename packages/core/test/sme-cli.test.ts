@@ -1,5 +1,7 @@
 import { expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import * as cli from "../src/cli.js";
 import {
   asked,
@@ -91,7 +93,8 @@ part("cli")("aqa ask", () => {
     expect(r.out).toContain("Motorline policies › Cancelling");
     expect(r.out).toMatch(/lines? 5/);
     expect(r.out).toContain("docs/claims.pdf");
-    expect(r.out).toMatch(/page 3/);
+    // The passage starts on page 2 and the sentence is on page 3 (R-03).
+    expect(r.out).toContain("pages 2-3");
     expect(r.out).toContain("specified");
   });
 
@@ -195,6 +198,79 @@ part("cli")("aqa ask", () => {
     expect(rows[2]).toMatch(/answered/i);
     expect(r.model.requests).toHaveLength(0);
   });
+
+  it("K-01: a dropped sentence is named apart, with the reason, and steps are numbered", async () => {
+    const a = await asking();
+    const at = {
+      passage: a.id("Cancelling", "policy.md"),
+      quote: "A policy can be cancelled within 30 days of its start.",
+    };
+    const r = await run(
+      a,
+      [QUESTION],
+      [
+        reply({
+          result: "answered",
+          sentences: [
+            { text: "Cancel within 30 days.", step: true, citations: [at] },
+            { text: "Cancel within 45 days.", step: true, citations: [at] },
+          ],
+        }),
+      ],
+    );
+    expect(r.out).toMatch(/^1\. Cancel within 30 days\.$/m);
+    const [answer, rest] = r.out.split("Dropped by the check");
+    expect(answer).not.toContain("45 days");
+    expect(rest).toContain("Cancel within 45 days.");
+    expect(rest).toContain('"45" is in none of the words it quotes');
+    expect(rest).toContain("1 sentence verified · 1 dropped");
+  });
+
+  it("K-02, K-03: an error with --json is the recorded line, and still exits 1", async () => {
+    const a = await asking();
+    const r = await run(a, [QUESTION, "--json"], [new Error("fetch failed")]);
+    expect(r.code).toBe(1);
+    expect((JSON.parse(r.out) as AskRecord).result).toBe("error");
+  });
+
+  it("K-03: an option that is not known, or has no value, exits 2 and asks nothing", async () => {
+    const a = await asking();
+    const wrong = await run(a, [QUESTION, "--jsn"], [good(a)]);
+    expect(wrong.code).toBe(2);
+    expect(wrong.err).toContain("--jsn");
+    expect(wrong.model.requests).toHaveLength(0);
+    let err = "";
+    const command = (cli as unknown as { ask: AskCommand }).ask;
+    const io = { out: () => {}, err: (s: string) => (err += s) };
+    expect(await command([QUESTION, "--config"], io)).toBe(2);
+    expect(err).toContain("needs a value");
+  });
+
+  it("K-04: --list before any question, and with --json", async () => {
+    const a = await asking();
+    const none = await run(a, ["--list"]);
+    expect(none.code).toBe(0);
+    expect(none.out).toContain("No question has been asked yet");
+    await asked(a, QUESTION, [good(a)]);
+    await asked(a, "Zeppelin moorings overnight?", []);
+    const lines = (await run(a, ["--list", "--json"])).out.trimEnd().split("\n");
+    expect(lines.map((l) => (JSON.parse(l) as AskRecord).n)).toEqual([2, 1]);
+  });
+
+  // The tests above call the function. As a program, `main` once started before the
+  // constants lower in cli.ts were set, and every `aqa ask` ended in a TypeError.
+  it("runs as a program", async () => {
+    const a = await asking();
+    const core = fileURLToPath(new URL("..", import.meta.url));
+    const r = spawnSync(
+      process.execPath,
+      ["--import", "tsx", "src/cli.ts", "ask", "--list", "--ledger", a.ledgerRoot],
+      { cwd: core, encoding: "utf8", timeout: 60000 },
+    );
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toContain("No question has been asked yet");
+    expect(r.status).toBe(0);
+  }, 60000);
 
   it("the usage text names the command", async () => {
     let out = "";
