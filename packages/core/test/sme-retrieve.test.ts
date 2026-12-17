@@ -7,6 +7,7 @@ import {
   asking,
   built,
   handIndex,
+  needs,
   part,
   passage,
   reply,
@@ -266,7 +267,7 @@ part("retrieve")("an operation asked for by name comes first (S-05)", () => {
 });
 
 part("retrieve")("not covered, with no model call (S-06, S-07)", () => {
-  it("T-S-06a: no word of the question is in any passage", async () => {
+  needs("answer")("T-S-06a: no word of the question is in any passage", async () => {
     const a = await asking();
     const { outcome, model, record } = await asked(a, "Zeppelin moorings overnight?", []);
     expect(outcome.ok).toBe(true);
@@ -295,29 +296,32 @@ part("retrieve")("not covered, with no model call (S-06, S-07)", () => {
     for (const t of got.covered ? [] : got.nearest) expect(t.score).toBeLessThan(SCORE_FLOOR);
   });
 
-  it("T-S-07b: the floor is one number in the code; no setting changes it", async () => {
-    const { SCORE_FLOOR } = await retrieveModule();
-    const before = SCORE_FLOOR;
-    const a = await asking();
-    writeFileSync(
-      a.configFile,
-      [
-        "agent:",
-        "  model: { provider: openai, name: gpt-5.5 }",
-        "  knowledge:",
-        '    paths: ["docs"]',
-        "    floor: 0",
-        "    score_floor: 0",
-        "    min_score: 0",
-        "",
-      ].join("\n"),
-    );
-    // A key the config does not know is refused, as every unknown key is; it is never read as a floor.
-    const { outcome, model } = await asked(a, "Zeppelin moorings overnight?", []);
-    expect(model.requests).toHaveLength(0);
-    if (outcome.ok) expect(outcome.record.result).toBe("not_covered");
-    expect((await retrieveModule()).SCORE_FLOOR).toBe(before);
-  });
+  needs("answer")(
+    "T-S-07b: the floor is one number in the code; no setting changes it",
+    async () => {
+      const { SCORE_FLOOR } = await retrieveModule();
+      const before = SCORE_FLOOR;
+      const a = await asking();
+      writeFileSync(
+        a.configFile,
+        [
+          "agent:",
+          "  model: { provider: openai, name: gpt-5.5 }",
+          "  knowledge:",
+          '    paths: ["docs"]',
+          "    floor: 0",
+          "    score_floor: 0",
+          "    min_score: 0",
+          "",
+        ].join("\n"),
+      );
+      // A key the config does not know is refused, as every unknown key is; it is never read as a floor.
+      const { outcome, model } = await asked(a, "Zeppelin moorings overnight?", []);
+      expect(model.requests).toHaveLength(0);
+      if (outcome.ok) expect(outcome.record.result).toBe("not_covered");
+      expect((await retrieveModule()).SCORE_FLOOR).toBe(before);
+    },
+  );
 });
 
 part("retrieve")("what was taken is recorded, and stale documents are said (S-08, S-09)", () => {
@@ -332,55 +336,128 @@ part("retrieve")("what was taken is recorded, and stale documents are said (S-08
       ],
     });
 
-  it("T-S-08a: an answered question records the passages taken, in order, with scores", async () => {
-    const { retrieve } = await retrieveModule();
-    const a = await asking();
-    const question = "Within how many days can a policy be cancelled?";
-    const { record } = await asked(a, question, [good(a.id("Cancelling", "policy.md"))]);
-    const want = taken(retrieve(a.index, question));
-    expect(record.passages.map((p) => p.id)).toEqual(want.map((t) => t.passage.id));
-    expect(record.passages.map((p) => p.score)).toEqual(want.map((t) => t.score));
-    expect(record.passages[0]?.text).toContain("cancelled within 30 days");
-    expect(record.passages[0]?.class).toBe("specified");
-  });
+  needs("answer")(
+    "T-S-08a: an answered question records the passages taken, in order, with scores",
+    async () => {
+      const { retrieve } = await retrieveModule();
+      const a = await asking();
+      const question = "Within how many days can a policy be cancelled?";
+      const { record } = await asked(a, question, [good(a.id("Cancelling", "policy.md"))]);
+      const want = taken(retrieve(a.index, question));
+      expect(record.passages.map((p) => p.id)).toEqual(want.map((t) => t.passage.id));
+      expect(record.passages.map((p) => p.score)).toEqual(want.map((t) => t.score));
+      expect(record.passages[0]?.text).toContain("cancelled within 30 days");
+      expect(record.passages[0]?.class).toBe("specified");
+    },
+  );
 
-  it("T-S-08b: a question that is not covered records the nearest passages and their scores", async () => {
+  needs("answer")(
+    "T-S-08b: a question that is not covered records the nearest passages and their scores",
+    async () => {
+      const b = handIndex(
+        Array.from({ length: 30 }, (_, i) =>
+          passage(
+            "docs/p.md",
+            ["Policies", `Note ${i + 1}`],
+            `Note ${i + 1}: a policy has a number, and the policy number is printed on the policy.`,
+          ),
+        ),
+      );
+      const a = await asking();
+      // The same project, with the hand index in place of its own.
+      const hand = handIndex(b.passages, { root: a.root });
+      const { record, model } = await asked(
+        { ...a, ...hand, id: a.id, configFile: a.configFile },
+        "Does a policy cover zeppelin moorings overnight?",
+        [],
+      );
+      expect(record.result).toBe("not_covered");
+      expect(model.requests).toHaveLength(0);
+      expect(record.passages.length).toBeGreaterThan(0);
+      for (const p of record.passages) expect(typeof p.score).toBe("number");
+    },
+  );
+
+  needs("answer")(
+    "T-S-09a: a file changed after the build: answered from what was read, and said",
+    async () => {
+      const a = await asking();
+      const id = a.id("Cancelling", "policy.md");
+      writeFileSync(
+        join(a.root, "docs", "policy.md"),
+        "# Motorline policies\n\n## Cancelling\n\nA policy can be cancelled within 60 days.\n",
+      );
+      const { record } = await asked(a, "Within how many days can a policy be cancelled?", [
+        good(id),
+      ]);
+      expect(record.result).toBe("answered");
+      expect(record.sentences[0]?.kept).toBe(true);
+      expect(record.passages[0]?.text).toContain("30 days");
+      expect(record.outOfDate).toContain("have changed since they were read");
+    },
+  );
+});
+
+part("retrieve")("what the listed cases do not say", () => {
+  it("S-07: words that every passage has are still a question the documents may answer", async () => {
+    const { retrieve, SCORE_FLOOR } = await retrieveModule();
     const b = handIndex(
       Array.from({ length: 30 }, (_, i) =>
-        passage(
-          "docs/p.md",
-          ["Policies", `Note ${i + 1}`],
-          `Note ${i + 1}: a policy has a number, and the policy number is printed on the policy.`,
-        ),
+        passage("docs/c.md", ["Claims", `Note ${i + 1}`], `Note ${i + 1}: a claim has a number.`),
       ),
     );
-    const a = await asking();
-    // The same project, with the hand index in place of its own.
-    const hand = handIndex(b.passages, { root: a.root });
-    const { record, model } = await asked(
-      { ...a, ...hand, id: a.id, configFile: a.configFile },
-      "Does a policy cover zeppelin moorings overnight?",
-      [],
-    );
-    expect(record.result).toBe("not_covered");
-    expect(model.requests).toHaveLength(0);
-    expect(record.passages.length).toBeGreaterThan(0);
-    for (const p of record.passages) expect(typeof p.score).toBe("number");
+    const got = taken(retrieve(b.index, "What is a claim?"));
+    expect(got[0]?.score).toBeLessThan(SCORE_FLOOR);
+    expect(got).toHaveLength(20);
   });
 
-  it("T-S-09a: a file changed after the build: answered from what was read, and said", async () => {
-    const a = await asking();
-    const id = a.id("Cancelling", "policy.md");
-    writeFileSync(
-      join(a.root, "docs", "policy.md"),
-      "# Motorline policies\n\n## Cancelling\n\nA policy can be cancelled within 60 days.\n",
+  it("S-07: a project with a single passage can be asked", async () => {
+    const { retrieve } = await retrieveModule();
+    const b = handIndex([passage("docs/a.md", ["Fees"], "The fee is 25 euro.")]);
+    expect(retrieve(b.index, "Is there a fee for zeppelins?").covered).toBe(true);
+  });
+
+  it("S-02, S-03: a list of 30 pieces is taken around the matched one, 20 in all", async () => {
+    const { retrieve } = await retrieveModule();
+    const pieces = Array.from({ length: 30 }, (_, i) =>
+      passage(
+        "docs/long.md",
+        ["Long"],
+        `${i + 1}. ${long(`part ${i + 1}`, 400)}${i === 24 ? " Zebra." : ""}`,
+        { lines: [i + 1, i + 1] },
+      ),
     );
-    const { record } = await asked(a, "Within how many days can a policy be cancelled?", [
-      good(id),
-    ]);
-    expect(record.result).toBe("answered");
-    expect(record.sentences[0]?.kept).toBe(true);
-    expect(record.passages[0]?.text).toContain("30 days");
-    expect(record.outOfDate).toContain("have changed since they were read");
+    const b = handIndex(pieces);
+    const got = ids(retrieve(b.index, "zebra"));
+    expect(got).toEqual(pieces.slice(10).map((p) => p.id));
+  });
+
+  it("S-03: two tables one after the other are not one table", async () => {
+    const { retrieve } = await retrieveModule();
+    const one = passage("docs/t.md", ["T"], "| A | B |\n| --- | --- |\n| zebra | 1 |");
+    const two = passage("docs/t.md", ["T"], "| C | D |\n| --- | --- |\n| horse | 2 |");
+    const b = handIndex([one, two, other(1)]);
+    expect(ids(retrieve(b.index, "zebra"))).toEqual([one.id]);
+  });
+
+  it("S-05: a path with another name for its parameter, or with a value, is the same operation", async () => {
+    const { retrieve } = await retrieveModule();
+    const b = await built({
+      "api.yaml": [
+        "openapi: 3.0.3",
+        "info: { title: Shop, version: '1' }",
+        "paths:",
+        "  /products/search:",
+        "    get: { summary: Find, responses: { '200': { description: ok } } }",
+        "  /products/{productId}:",
+        "    get: { summary: Read one, responses: { '200': { description: ok } } }",
+        "",
+      ].join("\n"),
+    });
+    const first = (q: string): string | undefined =>
+      taken(retrieve(b.index, q))[0]?.passage.heading[0];
+    expect(first("What does GET /products/{id} return?")).toBe("GET /products/{productId}");
+    expect(first("What does get /products/42 return?")).toBe("GET /products/{productId}");
+    expect(first("What does GET /products/search return?")).toBe("GET /products/search");
   });
 });

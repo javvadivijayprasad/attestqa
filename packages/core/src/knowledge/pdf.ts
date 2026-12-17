@@ -351,12 +351,18 @@ function cut(
   return out;
 }
 
+/** "1. ", "12) " or a bullet at the start of a line. */
+const LIST_ITEM = /^(?:\d{1,3}[.)]|[\u2022\u25cf\u25aa\u2013*-])\s/;
+
 /** One paragraph or table as units no longer than a passage, each with its pages. */
 function unitsOf(para: Para): Unit[] {
   const of = (lines: readonly Line[], joiner: string, head?: Line): Unit => ({
     first: (lines[0] as Line).page,
     last: (lines[lines.length - 1] as Line).page,
-    text: [...(head ? [head] : []), ...lines].map((l) => l.text).join(joiner),
+    text: [...(head ? [head] : []), ...lines]
+      .map((l) => l.text)
+      // A wrapped line goes on with the sentence; an item of a list starts its own line.
+      .reduce((all, t) => `${all}${LIST_ITEM.test(t) ? "\n" : joiner}${t}`),
   });
   const joiner = para.table ? "\n" : " ";
   const whole = of(para.lines, joiner);

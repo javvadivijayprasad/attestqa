@@ -147,3 +147,47 @@ part("pdf")("a table is kept together", () => {
     for (const n of [1, 40, 80]) expect(all).toContain(`| Field number ${n} |`);
   });
 });
+
+/** A one-page PDF written by hand: each line 14 points under the one before. */
+const pdfOf = (lines: string[]): Buffer => {
+  const stream = `BT /F1 12 Tf 14 TL 56 750 Td ${lines.map((l) => `(${l}) Tj T*`).join(" ")} ET`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let out = "%PDF-1.4\n";
+  const at = objects.map((o, i) => {
+    const start = out.length;
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+    return start;
+  });
+  const xref = out.length;
+  out += `xref\n0 6\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`).join("")}`;
+  return Buffer.from(
+    `${out}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`,
+    "latin1",
+  );
+};
+
+part("pdf")("a list in a PDF", () => {
+  it("each step starts its own line, and a wrapped step stays one line", async () => {
+    const b = await built({
+      "steps.pdf": pdfOf([
+        "Do this in order:",
+        "1. Open the registration page.",
+        "2. Enter the first name and the last name, then",
+        "the date of birth.",
+        "3. Choose Register.",
+      ]),
+    });
+    expect(textOf(b).split("\n")).toEqual([
+      "Do this in order:",
+      "1. Open the registration page.",
+      "2. Enter the first name and the last name, then the date of birth.",
+      "3. Choose Register.",
+    ]);
+  });
+});

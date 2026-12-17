@@ -38,7 +38,7 @@ export const PENDING = {
   /** R-18 to R-22, K-05: the index as a whole, Word numbered lists. */
   index: false,
   /** S-01 to S-10: finding passages for a question. */
-  retrieve: true,
+  retrieve: false,
   /** A-01 to A-15: answering. */
   answer: true,
   /** L-01 to L-06: the record of questions. */

@@ -55,6 +55,21 @@ Six existing test files changed because the index build is now asynchronous (an 
 and one expectation of 3.2.0 changed with the behaviour: `documents.test.ts` expected a PDF to
 be listed as left out before anything was read, and a PDF is now a document.
 
+**17 Dec 2026, third part of the code (finding passages).** `PENDING.retrieve` is `false`: 12 of
+the 17 cases in `sme-retrieve.test.ts` run and pass. T-S-06a, T-S-07b, T-S-08a, T-S-08b and
+T-S-09a ask a question and wait for answering. 91 cases are pending. No expectation was changed.
+T-S-02a and T-S-07a could not both hold with a floor on the score alone: a question whose words
+are in every passage scores less than one that shares a single common word. S-07 was narrowed
+for it. Five cases were added that the list does not have, for S-02, S-03, S-05 and S-07, and
+one in `knowledge-pdf.test.ts` for a numbered list in a PDF.
+
+Measured over the Toolshop set (80 passages): of the 50 questions its documents answer or
+disagree on, 49 are given at least one expected passage and 47 all of them. The one that is given
+none is `token-kind` ("What does signing in through the API return?"): the API says "Sign a
+customer in", and words are matched as written. No question is refused before the model: 11 of
+the 14 the documents do not answer score higher than the lowest one they do. A question is given
+6,640 characters on average, 14,156 at most.
+
 Three places differ from the file names below. The additions of §3 are in their own file,
 `knowledge-index-sme.test.ts`. T-N-06a and T-N-06b are in `knowledge-pdf-lazy.test.ts`, a file
 that reads no PDF, because that is the only place the check means anything. T-S-10a and T-S-10b
