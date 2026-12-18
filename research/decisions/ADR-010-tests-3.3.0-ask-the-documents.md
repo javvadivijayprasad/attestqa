@@ -96,6 +96,24 @@ right and the code was not: its question was refused as not covered because "man
 document. S-07 was narrowed for it, with a case in `sme-retrieve.test.ts`. The marking of quotes
 has cases of its own in `sme-view.test.ts`.
 
+**17 Dec 2026, last part of the code (measuring).** `PENDING.measure` is `false`, and with it
+every part: the cases of `eval-ask.test.ts` run and pass, and no case of 3.3.0 is pending. No
+model was called by a test. One case's given was corrected, not what it expects: the third
+unanswerable question of T-E-03a shared only words that every passage of its made-up index
+holds, so S-07 refused it with no model, rightly; it now shares a word with one passage. Six
+cases were added that the list does not have: a value is a value of its own ("8" is not in
+"18") and is looked for in kept sentences only; a word no answer may hold; a procedure with
+another number of steps and a disagreement that was not said, which are listed and have no bar;
+a question that ended in an error; `aqa eval` itself, from an index and a record to `eval.json`,
+the page and exit 3; and a gold file with no questions to ask.
+
+Five Toolshop questions were answered by gpt-5.5 on 17 Dec 2026, before this part, through
+`ask()` with the real index, check and record: the procedure of nine steps, the password rules,
+the disagreement on the message length, the locked account at the API, and one question no
+document answers. All five were as the gold file expects, each in one call, and the check
+dropped none of their 15 sentences. That is five answers, not a measurement: the end-to-end
+cases of §11, E-11 among them, are still to do.
+
 Three places differ from the file names below. The additions of §3 are in their own file,
 `knowledge-index-sme.test.ts`. T-N-06a and T-N-06b are in `knowledge-pdf-lazy.test.ts`, a file
 that reads no PDF, because that is the only place the check means anything. T-S-10a and T-S-10b

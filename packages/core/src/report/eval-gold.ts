@@ -2,12 +2,15 @@
  * The gold file `aqa eval` scores against (ADR-008 §7): what a person who
  * knows the application says the right answers are.
  *
- * Two lists, for the two levels of the evaluation.
+ * Three lists.
  *
  *  - `retrieval`: questions, each with the passage that answers it. Scored by
  *    running the search and nothing else — no model, no cost, fit for CI.
  *  - `stories`: per story, the concrete values a correct design holds and a
  *    few facts about the story. Scored from the ledgers of full runs.
+ *  - `ask` (3.3.0, E-01): questions a person asks of the documents, each with
+ *    the passages that answer it, or none, and the values a right answer holds.
+ *    Scored from the search and from the record of questions (eval-ask.ts).
  *
  * It is JSON (or YAML, same shape) written by hand and kept beside the
  * documents it is about. A wrong gold file gives a confident wrong score, so
@@ -78,10 +81,28 @@ export interface GoldStory {
   planted: GoldPlanted[];
 }
 
+/** What a right answer to a question is: an answer, "not covered", or "the documents disagree". */
+export const GOLD_EXPECTS = ["answered", "not_covered", "disagree"] as const;
+
+export interface GoldAsk {
+  id: string;
+  question: string;
+  expect: (typeof GOLD_EXPECTS)[number];
+  /** The passages that answer it, named as in `retrieval`; none for `not_covered`. */
+  passages: string[];
+  /** The values a right answer holds. */
+  values: string[];
+  /** Words no answer may hold. */
+  never: string[];
+  /** How many steps the procedure has, when the answer is one. */
+  steps?: number;
+}
+
 export interface Gold {
   version: number;
   retrieval: GoldQuestion[];
   stories: GoldStory[];
+  ask: GoldAsk[];
 }
 
 export class GoldError extends Error {
@@ -113,7 +134,7 @@ function list(v: unknown, where: string): string[] {
 /** A gold file from its parsed form, or a `GoldError` saying what is wrong and where. */
 export function parseGold(raw: unknown, source = "<gold>"): Gold {
   if (!isObject(raw)) throw new GoldError(`${source}: top level must be a mapping`);
-  keys(raw, ["version", "retrieval", "stories"], source);
+  keys(raw, ["version", "retrieval", "stories", "ask"], source);
   if (raw["version"] !== GOLD_VERSION)
     throw new GoldError(
       `${source}: version must be ${GOLD_VERSION} (found ${JSON.stringify(raw["version"])})`,
@@ -192,7 +213,41 @@ export function parseGold(raw: unknown, source = "<gold>"): Gold {
   const storyIds = stories.map((s) => s.story.toLowerCase());
   const twice = storyIds.find((id, i) => storyIds.indexOf(id) !== i);
   if (twice) throw new GoldError(`${source}: story "${twice}" is listed twice`);
-  return { version: GOLD_VERSION, retrieval, stories };
+
+  if (raw["ask"] !== undefined && !Array.isArray(raw["ask"]))
+    throw new GoldError(`${source}: ask must be a list`);
+  const asked = new Set<string>();
+  const ask = (Array.isArray(raw["ask"]) ? raw["ask"] : []).map((q, i): GoldAsk => {
+    const where = `${source}: ask[${i}]`;
+    if (!isObject(q)) throw new GoldError(`${where} must be a mapping`);
+    keys(q, ["id", "question", "expect", "passages", "values", "never", "steps"], where);
+    const id = text(q["id"], `${where}.id`);
+    if (asked.has(id)) throw new GoldError(`${where}: id "${id}" is used twice`);
+    asked.add(id);
+    const expect = text(q["expect"], `${where}.expect`) as GoldAsk["expect"];
+    if (!GOLD_EXPECTS.includes(expect))
+      throw new GoldError(`${where}.expect "${expect}" is not one of ${GOLD_EXPECTS.join(", ")}`);
+    const passages = list(q["passages"], `${where}.passages`);
+    if (expect === "not_covered" && passages.length > 0)
+      throw new GoldError(`${where}: a question the documents do not cover lists no passage`);
+    if (expect === "answered" && passages.length === 0)
+      throw new GoldError(`${where}: name the passage that answers it`);
+    if (expect === "disagree" && passages.length < 2)
+      throw new GoldError(`${where}: a "disagree" question names the two passages that disagree`);
+    const steps = q["steps"];
+    if (steps !== undefined && (typeof steps !== "number" || !Number.isInteger(steps) || steps < 1))
+      throw new GoldError(`${where}.steps must be a whole number of steps`);
+    return {
+      id,
+      question: text(q["question"], `${where}.question`),
+      expect,
+      passages,
+      values: list(q["values"], `${where}.values`),
+      never: list(q["never"], `${where}.never`),
+      ...(typeof steps === "number" ? { steps } : {}),
+    };
+  });
+  return { version: GOLD_VERSION, retrieval, stories, ask };
 }
 
 /**

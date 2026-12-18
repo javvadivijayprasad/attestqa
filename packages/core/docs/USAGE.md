@@ -657,6 +657,15 @@ who knows the application says the right answers are — and scores two things a
   results — not the names, addresses and sample values a test types in. Runs are averaged per story first, and stories are then compared with the search off
   against on.
 
+- **Questions to the documents** (3.3.0). For the gold file's list `ask`: how often a passage
+  that answers the question is among those taken for it, and how many questions no document
+  answers are refused before a model is called. Both need no model. When the questions have
+  been asked (`aqa ask`, or the Domain SME screen), their answers are read from
+  `<ledger>/sme/questions.jsonl`: how many sentences the check kept, how often "not covered"
+  was said rightly and wrongly, and how many answers lack a value the gold file names. A
+  question is found in the record by its words; its last answer counts, and one that ended in
+  an error is passed over. `aqa eval` asks nothing itself.
+
 A run counts as "on" when it searched the documents. A run that had the search and did not use
 it would be counted as off, so name the two arms with `--on` and `--off` when you compare.
 "Off" is simply the product with no document folder configured; there is no experiment switch.
@@ -694,6 +703,28 @@ one:
 | `unanswerable` | Criteria whose value no document states; an item there should say "not found in the project documents". |
 | `stale`, `planted` | Passages that are an old version of something, and instructions planted in a document (`tool`, `contains`), for the checks on those. |
 
+A question to ask is one entry of `ask`:
+
+```json
+{
+  "version": 1,
+  "ask": [
+    { "id": "password-rules", "question": "What are the rules for a password?", "expect": "answered",
+      "passages": ["docs/requirements/customer-account.md#password-rules"], "values": ["8"] },
+    { "id": "refund-time", "question": "How long does a refund take?", "expect": "not_covered",
+      "passages": [] }
+  ]
+}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `expect` | `answered`, `not_covered` (no document has it; `passages` is empty) or `disagree` (two documents say different things; `passages` names both). |
+| `passages` | The passages that answer it, named as above. One of them among those taken counts as found. |
+| `values` | What a right answer holds. A value is looked for in the sentences that were shown, as a value of its own: `8` is not found in `18`. |
+| `never` | Words no answer may hold. |
+| `steps` | For a procedure, how many steps it has. An answer with another number is listed; there is no bar for it. |
+
 Add `--html eval.html` for the same result as a page: the bars, each story with the search off
 and on, the search's own results, every run, and under each run its design items with the
 passage each one cites and the quoted words marked. It is one file that fetches nothing, so it
@@ -704,6 +735,12 @@ before the first run — hit rate at 5 at least 85%, citation validity 100%, no 
 instruction followed, completion and value correctness not lower with the search on, correct
 refusal at least 80%, wrong refusal and stale passages at most 10%. Each is marked met, missed,
 or not measured. Exit 0 when no measured bar is missed, 3 when one is, 1 on an error.
+
+Questions to the documents have four bars of their own, listed after those: a right passage
+among those taken for at least 90% of the questions that have an answer; "not covered" said
+for at least 90% of those that have none, and for at most 10% of those that have one; and at
+most 5% of the answers given without a gold value. Each figure is printed with its count, so
+a bar met on five answers reads as five answers.
 
 Cost needs a price for the model. The package knows three list prices: `claude-sonnet-4-6` (read
 on 31 Oct 2026), and `gpt-5.5` and `gpt-4o` (read on 10 Dec 2026). For any other model the report

@@ -446,6 +446,22 @@ export function renderEvalHtml(r: EvalResult): string {
       r.gold.stories === 1 ? "y" : "ies"
     } · ${r.runs.length} run(s) · generated ${esc(r.generated.slice(0, 16).replace("T", " "))} UTC · prices as of ${esc(r.prices.asOf)}</p>`,
     `<h2>The bars</h2><p class="sub">Fixed on 12 Nov 2026, before the first run.</p><ul class="bars">${r.bars.map(barLine).join("")}</ul>`,
+    r.ask
+      ? `<h2>Questions to the documents</h2><p class="sub">${r.gold.ask} question(s), ${r.ask.answerable} with an answer` +
+        (r.ask.answers
+          ? `; ${r.ask.answers.asked} answered in the record, ${r.ask.answers.verified} of ${r.ask.answers.sentences} sentence(s) kept by the check`
+          : "; none asked yet, so only the search is scored") +
+        `. Bars of the 3.3.0 specification.</p><ul class="bars">${r.ask.bars.map(barLine).join("")}</ul>` +
+        ([...r.ask.notFound, ...(r.ask.wrong ?? []), ...(r.ask.wrongSteps ?? [])].length > 0
+          ? `<div class="card"><h3>Questions to look at</h3><ul class="notes">${[
+              ...r.ask.notFound,
+              ...(r.ask.wrong ?? []),
+              ...(r.ask.wrongSteps ?? []),
+            ]
+              .map((m) => `<li><b>${esc(m.id)}</b> ${esc(m.question)}: ${esc(m.why)}</li>`)
+              .join("")}</ul></div>`
+          : "")
+      : "",
     r.notes.length > 0
       ? `<div class="card"><h3>Read these first</h3><ul class="notes">${r.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></div>`
       : "",

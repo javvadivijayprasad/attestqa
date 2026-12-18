@@ -213,7 +213,9 @@ Usage:
       model, no tracker, no browser. The gold file's questions are put to the search index
       in <ledger>/knowledge (hit rate at 5, mean reciprocal rank); its stories are scored
       from the ledgers of the runs given (completion, value correctness, citations,
-      invented values, cost). <runs> is a run folder, a ledger root, or a folder of runs.
+      invented values, cost). Its questions to ask (the list "ask") are scored from the
+      search and from the answers in <ledger>/sme/questions.jsonl, as aqa ask recorded
+      them; nothing is asked here. <runs> is a run folder, a ledger root, or a folder of runs.
       A run counts as search "on" when it searched the documents; --on and --off name the
       two arms outright (comma-separated paths). --html also writes the result as one
       self-contained page (nothing is fetched). Writes eval.json and prints a summary with
@@ -1868,18 +1870,23 @@ export async function evalCommand(args: string[], io: CliIo): Promise<number> {
 
     const skip = args.includes("--skip-retrieval");
     let keywords;
-    if (gold.retrieval.length > 0 && !skip) {
-      const index = readIndex(flag(args, "--ledger") ?? ".aqa");
+    let asked;
+    if (gold.retrieval.length + gold.ask.length > 0 && !skip) {
+      const ledger = flag(args, "--ledger") ?? ".aqa";
+      const index = readIndex(ledger);
       if (!index.ok)
         throw new ConfigError(
-          `${index.message}. The gold file has ${gold.retrieval.length} retrieval question(s); ` +
+          `${index.message}. The gold file has ${gold.retrieval.length} retrieval question(s) and ` +
+            `${gold.ask.length} question(s) to ask; ` +
             "name the ledger that holds the index with --ledger, or pass --skip-retrieval",
         );
-      keywords = index.keywords;
+      if (gold.retrieval.length > 0) keywords = index.keywords;
+      // The answers are read from the record `aqa ask` and the page write; nothing is asked here.
+      if (gold.ask.length > 0) asked = { index, record: readQuestions(ledger) };
     }
-    if (runs.length === 0 && !keywords)
+    if (runs.length === 0 && !keywords && !asked)
       throw new ConfigError(
-        "nothing to score: give run folders, or a gold file with retrieval questions",
+        "nothing to score: give run folders, or a gold file with retrieval questions or questions to ask",
       );
 
     const result = evaluate({
@@ -1888,6 +1895,7 @@ export async function evalCommand(args: string[], io: CliIo): Promise<number> {
       prices,
       runs,
       ...(keywords ? { index: keywords } : {}),
+      ...(asked ? { ask: asked } : {}),
     });
     const out = resolve(flag(args, "--out") ?? "eval.json");
     mkdirSync(dirname(out), { recursive: true });

@@ -72,6 +72,7 @@ src/
     eval-runs.ts      one run measured from its ledger
     eval-html.ts      aqa eval --html: the result as one self-contained page
     eval-retrieval.ts the gold questions put to the search
+    eval-ask.ts       the gold questions to ask: the search for them, their recorded answers, their bars
     eval-gold.ts      the gold file; eval-prices.ts the dated price table; eval-stats.ts
                       Wilson interval, McNemar's exact test, precision and recall
   skills/

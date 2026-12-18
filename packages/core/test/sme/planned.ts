@@ -48,7 +48,7 @@ export const PENDING = {
   /** U-01 to U-18: the tab. */
   page: false,
   /** E-01 to E-04: measuring. */
-  measure: true,
+  measure: false,
 } as const;
 
 /** `describe`, or `describe.skip` while the part is pending. */

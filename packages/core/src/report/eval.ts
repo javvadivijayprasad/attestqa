@@ -1,13 +1,16 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import type { KeywordIndex } from "../knowledge/bm25.js";
+import type { ReadResult } from "../knowledge/build.js";
 import { LEDGER_FILE, readLedgerFile } from "../ledger/ledger.js";
+import type { AskRecord } from "../sme/record.js";
 import type { AnyRunEvent } from "../types.js";
+import { askBars, askRates, evalAsk, type AskBar, type AskFigures } from "./eval-ask.js";
 import type { Gold, GoldStory } from "./eval-gold.js";
 import type { PriceTable } from "./eval-prices.js";
 import { evalRetrieval, type RetrievalResult } from "./eval-retrieval.js";
 import { runMetrics, type Arm, type RunMetrics } from "./eval-runs.js";
-import { mcnemarExact, mean, rate, type Rate } from "./eval-stats.js";
+import { mcnemarExact, mean, pct, rate, type Rate } from "./eval-stats.js";
 
 /**
  * `aqa eval`: recorded runs and a gold file in, one `eval.json` out
@@ -100,9 +103,11 @@ export interface EvalResult {
   tool: "attestqa";
   evalVersion: number;
   generated: string;
-  gold: { file: string; questions: number; stories: number };
+  gold: { file: string; questions: number; stories: number; ask: number };
   prices: { asOf: string; source: string };
   retrieval: RetrievalResult | null;
+  /** The questions asked of the documents (3.3.0), with their own bars; null when not scored. */
+  ask: (AskFigures & { bars: AskBar[] }) | null;
   arms: ArmTotals[];
   stories: StoryArm[];
   comparison: {
@@ -142,12 +147,6 @@ const goldFor = (gold: Gold, story: string | null): GoldStory | undefined =>
   story === null ? undefined : gold.stories.find((s) => sameStory(s.story, story));
 
 const sum = (xs: number[]): number => xs.reduce((a, b) => a + b, 0);
-const pct = (r: Rate): string =>
-  r.rate === null
-    ? "not measured"
-    : `${(r.rate * 100).toFixed(1)}% (${r.k} of ${r.n}; 95% interval ${((r.low ?? 0) * 100).toFixed(
-        0,
-      )}–${((r.high ?? 0) * 100).toFixed(0)}%)`;
 const num = (n: number | null, places = 2): string => (n === null ? "—" : n.toFixed(places));
 
 function storyArms(runs: readonly RunMetrics[]): StoryArm[] {
@@ -358,6 +357,8 @@ export interface EvalInput {
   runs: Array<{ runId: string; events: AnyRunEvent[]; arm?: Arm }>;
   /** The keyword index to put the retrieval questions to, when there is one. */
   index?: KeywordIndex;
+  /** The documents as read, and the record of questions, for the gold file's `ask` list. */
+  ask?: { index: Extract<ReadResult, { ok: true }>; record: readonly AskRecord[] };
   now?: Date;
 }
 
@@ -383,6 +384,22 @@ export function evaluate(input: EvalInput): EvalResult {
     notes.push(
       `${retrieval.goldOutOfStep.length} retrieval question(s) name a passage the index does not hold ` +
         `(${retrieval.goldOutOfStep.map((g) => g.id).join(", ")}): the gold file and the documents are out of step.`,
+    );
+  const ask =
+    input.ask && input.gold.ask.length > 0
+      ? evalAsk(input.gold.ask, input.ask.index, input.ask.record)
+      : null;
+  if (input.gold.ask.length > 0 && !input.ask)
+    notes.push("The questions to ask were not scored: no document index was given.");
+  if (ask && !ask.answers)
+    notes.push(
+      `None of the ${input.gold.ask.length} questions to ask is in the record of questions, so ` +
+        "only the search was scored for them. Ask them with aqa ask and run this again.",
+    );
+  else if (ask?.answers && ask.answers.asked < input.gold.ask.length)
+    notes.push(
+      `${ask.answers.asked} of the ${input.gold.ask.length} questions to ask have an answer in the ` +
+        "record of questions; the figures for answers are over those.",
     );
   const unpriced = [
     ...new Set(
@@ -443,9 +460,11 @@ export function evaluate(input: EvalInput): EvalResult {
       file: input.goldFile,
       questions: input.gold.retrieval.length,
       stories: input.gold.stories.length,
+      ask: input.gold.ask.length,
     },
     prices: { asOf: input.prices.asOf, source: input.prices.source },
     retrieval,
+    ask: ask ? { ...ask, bars: askBars(ask) } : null,
     arms,
     stories,
     comparison: both
@@ -477,7 +496,7 @@ function storyOf(events: AnyRunEvent[], runId: string, prices: PriceTable): stri
 
 /** True when a bar that could be measured was missed. */
 export function barsMissed(result: EvalResult): Bar[] {
-  return result.bars.filter((b) => b.met === false);
+  return [...result.bars, ...(result.ask?.bars ?? [])].filter((b) => b.met === false);
 }
 
 /** What `aqa eval` prints. */
@@ -506,6 +525,35 @@ export function renderEval(result: EvalResult, out: string): string {
         lines.push(
           `    ${q.id}  ${q.rank === null ? "not found" : `rank ${q.rank}`}  ${q.question}`,
         );
+    }
+    lines.push("");
+  }
+  const q = result.ask;
+  if (q) {
+    const rates = askRates(q);
+    lines.push(
+      `Questions to the documents — ${result.gold.ask} question(s), ${q.answerable} with an answer`,
+      `  a right passage among those taken  ${pct(rates.found)}`,
+      `  refused with no model call         ${q.notCoveredWithoutModel} of ${
+        result.gold.ask - q.answerable
+      } question(s) with no answer`,
+    );
+    for (const m of q.notFound) lines.push(`    ${m.id}  ${m.why}`);
+    const a = q.answers;
+    if (a) {
+      lines.push(
+        `  answers in the record              ${a.asked}`,
+        `  sentences the check kept           ${pct(rate(a.verified, a.sentences))}`,
+        `  "not covered", rightly             ${pct(rates.rightlyNotCovered)}`,
+        `  "not covered", wrongly             ${pct(rates.wronglyNotCovered)}`,
+        `  answers without the gold value     ${pct(rates.wrongValue)}`,
+      );
+      for (const m of q.wrong ?? []) lines.push(`    ${m.id}  ${m.why}`);
+      if (q.disagree && q.disagree.expected > 0)
+        lines.push(
+          `  "the documents disagree" said      ${q.disagree.said} of ${q.disagree.expected}`,
+        );
+      for (const m of q.wrongSteps ?? []) lines.push(`  steps: ${m.id}  ${m.why}`);
     }
     lines.push("");
   }
@@ -546,11 +594,14 @@ export function renderEval(result: EvalResult, out: string): string {
       "",
     );
   }
+  const barLine = (b: Bar): string =>
+    `  ${b.met === null ? "not measured" : b.met ? "met         " : "MISSED      "} ${b.measure}: ${b.value} — bar: ${b.bar}`;
   lines.push("Bars (fixed 12 Nov 2026)");
-  for (const b of result.bars)
-    lines.push(
-      `  ${b.met === null ? "not measured" : b.met ? "met         " : "MISSED      "} ${b.measure}: ${b.value} — bar: ${b.bar}`,
-    );
+  for (const b of result.bars) lines.push(barLine(b));
+  if (q) {
+    lines.push("", "Bars for questions to the documents (3.3.0)");
+    for (const b of q.bars) lines.push(barLine(b));
+  }
   if (result.notes.length > 0) {
     lines.push("", "Notes");
     for (const n of result.notes) lines.push(`  - ${n}`);

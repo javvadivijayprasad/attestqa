@@ -18,6 +18,15 @@ export interface Rate {
   high: number | null;
 }
 
+/** A rate as a report writes it: the share, the count, and the interval. */
+export function pct(r: Rate): string {
+  return r.rate === null
+    ? "not measured"
+    : `${(r.rate * 100).toFixed(1)}% (${r.k} of ${r.n}; 95% interval ${((r.low ?? 0) * 100).toFixed(
+        0,
+      )}–${((r.high ?? 0) * 100).toFixed(0)}%)`;
+}
+
 /** z for a two-sided 95% interval. */
 const Z = 1.959963984540054;
 
